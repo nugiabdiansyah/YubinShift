@@ -135,7 +135,7 @@ Terbaca dari S3 asli dan fixture (ID properti saja):
 Syarat yang wajib dipenuhi Back-End:
 1. Pin versi persis (`=0.1.0`) dan bungkus parser di belakang modul adapter internal (`yubin-core::pst`) supaya bisa diganti ke `outlook-pst` upstream atau fork milik owner bila `pstsmith` berhenti dipelihara. Lisensi MIT mengizinkan fork.
 2. Buka PST read-only: `UnicodePstFile::read_from(Box::new(BufReader::new(File::open(p)?)))` / `AnsiPstFile::read_from(...)` setelah membaca `wVer` di header (≥ 23 Unicode, 14/15 ANSI). Jangan pakai `open()`/`open_store()`, karena keduanya juga membuka handle tulis.
-3. Setiap item (pesan, lampiran, pesan tersemat) diproses di dalam `std::panic::catch_unwind`; profil release tetap `panic = "unwind"`. Panic dicatat di log sebagai item gagal, dan job lanjut.
+3. Setiap item (pesan, lampiran, pesan tersemat) diproses di dalam `std::panic::catch_unwind`; profil release tetap `panic = "unwind"`. Panic dicatat di log sebagai item gagal, dan job lanjut. Setelah panic, `PstReader` dibuka ulang karena lock internal parser bisa ter-poison.
 4. Jangan panggil `compressed_rtf::decompress_rtf` tanpa validasi: data harus ≥ 16 byte, dan `CompSize + 4 == len`; untuk tipe `MELA` ambil `data[16..min(16 + RawSize, len)]` sendiri. Tetap di dalam `catch_unwind`.
 5. Named property di-resolve lewat `stream_entry()` + `stream_guid()`, bukan `lookup_guid`.
 6. Tipe library memakai `Rc` (bukan `Send`): satu job konversi berjalan di satu thread pekerja yang membuka PST sendiri. Progress dan cancel lewat channel/`AtomicBool` yang dicek di antara item.

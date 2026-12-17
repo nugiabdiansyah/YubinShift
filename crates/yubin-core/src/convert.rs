@@ -196,7 +196,7 @@ fn convert_named(
     cancel: &AtomicBool,
 ) -> Result<JobReport> {
     let started = Instant::now();
-    let reader = PstReader::open(input)?;
+    let mut reader = PstReader::open(input)?;
     let info = reader.info();
     let tree = reader.folder_tree()?;
     let plan = layout::plan(&tree, info.wastebasket_nid);
@@ -327,6 +327,9 @@ fn convert_named(
                         item: Some(nid),
                         reason: "panic di parser atau penyusun MIME (item dilewati)".into(),
                     });
+                    // Panic bisa terjadi saat lock internal parser dipegang dan men-poison `Mutex`
+                    // reader; tanpa dibuka ulang, semua item berikutnya ikut gagal. NID tetap valid.
+                    reader = PstReader::open(input)?;
                 }
             }
             done += 1;

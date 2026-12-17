@@ -34,6 +34,24 @@ Built for system administrators, IT engineers, and end-users, YubinShift elimina
 
 ---
 
+## 🧑‍💻 Development
+
+YubinShift is a Cargo workspace: `crates/yubin-core` (PST reader, MIME mapping, Zimbra TGZ writer) and
+`crates/yubin-cli` (the `yubinshift` command line tool). The desktop UI is not part of the repository yet.
+
+```sh
+cargo test --workspace
+cargo run -p yubin-cli -- inspect path/to/file.pst
+cargo run -p yubin-cli -- convert path/to/file.pst --out ./out
+```
+
+Quality gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and
+`cargo test --workspace`. Design decisions live in [`docs/adr`](docs/adr/0001-pst-parser.md) and
+[`docs/zimbra-tgz-format.md`](docs/zimbra-tgz-format.md); contributor and agent guidelines are in
+[`AGENTS.md`](AGENTS.md).
+
+---
+
 ## 📄 License
 
 [MIT]

@@ -6,9 +6,13 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod error;
+pub mod layout;
+pub mod meta;
+pub mod mime;
 pub mod model;
 pub mod pst;
 pub mod rtf;
+pub mod tgz;
 
 pub use error::{Error, Result};
 

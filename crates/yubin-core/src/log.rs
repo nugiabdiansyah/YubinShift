@@ -56,9 +56,25 @@ pub struct JobReport {
     pub empty_folder_metas: u64,
     pub skipped_folders: Vec<SkippedFolder>,
     pub failures: Vec<Failure>,
+    /// Kegagalan yang tidak dirinci karena `failures` sudah mencapai `MAX_FAILURE_DETAILS`.
+    /// Jumlah per folder (`FolderStat::failed`) tetap penuh.
+    pub failures_truncated: u64,
 }
 
+/// Batas rincian kegagalan di log, supaya memori log tetap terbatas pada PST yang hampir semua
+/// itemnya rusak.
+pub const MAX_FAILURE_DETAILS: usize = 10_000;
+
 impl JobReport {
+    /// Mencatat satu kegagalan; setelah batas tercapai hanya penghitung yang naik.
+    pub fn push_failure(&mut self, f: Failure) {
+        if self.failures.len() < MAX_FAILURE_DETAILS {
+            self.failures.push(f);
+        } else {
+            self.failures_truncated += 1;
+        }
+    }
+
     pub fn total_read(&self) -> u64 {
         self.folders.iter().map(|f| f.read).sum()
     }
@@ -160,7 +176,70 @@ impl JobReport {
                     }
                 }
             }
+            if self.failures_truncated > 0 {
+                let _ = writeln!(
+                    s,
+                    "  … {} kegagalan lain tidak dirinci (lihat jumlah per folder)",
+                    self.failures_truncated
+                );
+            }
         }
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report() -> JobReport {
+        JobReport {
+            app_version: "0".into(),
+            source_name: "x.pst".into(),
+            source_bytes: 0,
+            output_name: "x.tgz".into(),
+            format: "unicode".into(),
+            password_protected: false,
+            meta: true,
+            status: JobStatus::Completed,
+            duration_ms: 0,
+            folders: Vec::new(),
+            empty_folder_metas: 0,
+            skipped_folders: Vec::new(),
+            failures: Vec::new(),
+            failures_truncated: 0,
+        }
+    }
+
+    #[test]
+    fn failure_details_are_capped_and_summarized() {
+        let mut r = report();
+        let extra = 25u64;
+        for i in 0..(MAX_FAILURE_DETAILS as u64 + extra) {
+            r.push_failure(Failure {
+                folder: "Inbox".into(),
+                item: Some(i as u32),
+                reason: "InvalidData".into(),
+            });
+        }
+        assert_eq!(r.failures.len(), MAX_FAILURE_DETAILS);
+        assert_eq!(r.failures_truncated, extra);
+        let text = r.render();
+        assert!(text.contains(&format!(
+            "… {extra} kegagalan lain tidak dirinci (lihat jumlah per folder)"
+        )));
+        assert_eq!(text.matches("| InvalidData").count(), MAX_FAILURE_DETAILS);
+    }
+
+    #[test]
+    fn no_summary_line_below_the_cap() {
+        let mut r = report();
+        r.push_failure(Failure {
+            folder: "Inbox".into(),
+            item: None,
+            reason: "X".into(),
+        });
+        assert_eq!(r.failures_truncated, 0);
+        assert!(!r.render().contains("tidak dirinci"));
     }
 }

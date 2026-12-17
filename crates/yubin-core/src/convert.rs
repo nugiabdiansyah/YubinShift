@@ -234,6 +234,7 @@ fn convert_named(
         empty_folder_metas: 0,
         skipped_folders: Vec::new(),
         failures: Vec::new(),
+        failures_truncated: 0,
     };
 
     on_progress(&Progress::Started {
@@ -255,7 +256,7 @@ fn convert_named(
                 },
             });
             match reason {
-                SkipReason::Unreadable(e) => report.failures.push(Failure {
+                SkipReason::Unreadable(e) => report.push_failure(Failure {
                     folder: folder.path.clone(),
                     item: None,
                     reason: e.clone(),
@@ -277,7 +278,7 @@ fn convert_named(
         let items = match reader.folder_items(folder.nid) {
             Ok(i) => i,
             Err(e) => {
-                report.failures.push(Failure {
+                report.push_failure(Failure {
                     folder: folder.path.clone(),
                     item: None,
                     reason: e.to_string(),
@@ -313,7 +314,7 @@ fn convert_named(
                 ItemResult::OutOfScope => stat.skipped_out_of_scope += 1,
                 ItemResult::Failed(reason) => {
                     stat.failed += 1;
-                    report.failures.push(Failure {
+                    report.push_failure(Failure {
                         folder: folder.path.clone(),
                         item: Some(nid),
                         reason,
@@ -322,7 +323,7 @@ fn convert_named(
                 ItemResult::Panicked => {
                     stat.failed += 1;
                     stat.panics += 1;
-                    report.failures.push(Failure {
+                    report.push_failure(Failure {
                         folder: folder.path.clone(),
                         item: Some(nid),
                         reason: "panic di parser atau penyusun MIME (item dilewati)".into(),
@@ -358,11 +359,16 @@ fn convert_named(
         let _ = fs::write(&log_path, report.render());
         return Err(Error::Cancelled);
     }
-    writer.finish()?;
+    // Log ditulis sebelum TGZ terbit: tidak pernah ada `.tgz` final tanpa log, dan percobaan ulang
+    // tidak tertolak `OutputExists`. Gagal menulis log: `writer` di-drop, `.part` dihapus.
     fs::write(&log_path, report.render()).map_err(|source| Error::Write {
         path: log_path.clone(),
         source,
     })?;
+    if let Err(e) = writer.finish() {
+        let _ = fs::remove_file(&log_path);
+        return Err(e);
+    }
     on_progress(&Progress::Finished {
         written: report.total_written(),
         failed: report.total_failed(),

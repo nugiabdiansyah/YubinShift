@@ -712,3 +712,24 @@ fn bad_file_in_batch_does_not_stop_the_others() {
 
 #[allow(dead_code)]
 fn _unused(_: &Path) {}
+
+#[test]
+fn log_write_failure_leaves_no_tgz_and_no_part() {
+    let e = env();
+    // Direktori bernama <stem>.log membuat penulisan log gagal.
+    std::fs::create_dir_all(e.out.join("fixture.log")).expect("mkdir");
+    let r = convert_pst(
+        &e.pst,
+        &e.out,
+        &ConvertOptions::default(),
+        &mut |_| {},
+        &AtomicBool::new(false),
+    );
+    assert!(matches!(r, Err(Error::Write { .. })), "{r:?}");
+    assert!(!e.out.join("fixture.tgz").exists());
+    assert!(!e.out.join("fixture.tgz.part").exists());
+    // Setelah hambatan dihapus, percobaan ulang tidak tertolak OutputExists.
+    std::fs::remove_dir(e.out.join("fixture.log")).expect("rmdir");
+    convert(&e, &ConvertOptions::default());
+    assert!(e.out.join("fixture.tgz").is_file());
+}

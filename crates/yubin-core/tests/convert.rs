@@ -716,8 +716,8 @@ fn _unused(_: &Path) {}
 #[test]
 fn log_write_failure_leaves_no_tgz_and_no_part() {
     let e = env();
-    // Direktori bernama <stem>.log membuat penulisan log gagal.
-    std::fs::create_dir_all(e.out.join("fixture.log")).expect("mkdir");
+    // Direktori bernama <stem>.log.part membuat penulisan log gagal.
+    std::fs::create_dir_all(e.out.join("fixture.log.part")).expect("mkdir");
     let r = convert_pst(
         &e.pst,
         &e.out,
@@ -729,7 +729,47 @@ fn log_write_failure_leaves_no_tgz_and_no_part() {
     assert!(!e.out.join("fixture.tgz").exists());
     assert!(!e.out.join("fixture.tgz.part").exists());
     // Setelah hambatan dihapus, percobaan ulang tidak tertolak OutputExists.
-    std::fs::remove_dir(e.out.join("fixture.log")).expect("rmdir");
+    std::fs::remove_dir(e.out.join("fixture.log.part")).expect("rmdir");
     convert(&e, &ConvertOptions::default());
     assert!(e.out.join("fixture.tgz").is_file());
+}
+
+#[test]
+fn overwrite_failure_keeps_previous_pair() {
+    let e = env();
+    convert(&e, &ConvertOptions::default());
+    let tgz = std::fs::read(e.out.join("fixture.tgz")).expect("tgz");
+    let log = std::fs::read(e.out.join("fixture.log")).expect("log");
+    std::fs::create_dir_all(e.out.join("fixture.log.part")).expect("mkdir");
+    let opts = ConvertOptions {
+        meta: true,
+        overwrite: true,
+    };
+    let r = convert_pst(&e.pst, &e.out, &opts, &mut |_| {}, &AtomicBool::new(false));
+    assert!(matches!(r, Err(Error::Write { .. })), "{r:?}");
+    assert_eq!(std::fs::read(e.out.join("fixture.tgz")).expect("tgz"), tgz);
+    assert_eq!(std::fs::read(e.out.join("fixture.log")).expect("log"), log);
+    assert!(!e.out.join("fixture.tgz.part").exists());
+    std::fs::remove_dir(e.out.join("fixture.log.part")).expect("rmdir");
+    convert(&e, &opts);
+    assert!(e.out.join("fixture.tgz").is_file());
+    assert!(!e.out.join("fixture.log.part").exists());
+}
+
+#[test]
+fn cancel_with_overwrite_keeps_previous_pair() {
+    let e = env();
+    convert(&e, &ConvertOptions::default());
+    let tgz = std::fs::read(e.out.join("fixture.tgz")).expect("tgz");
+    let log = std::fs::read(e.out.join("fixture.log")).expect("log");
+    let opts = ConvertOptions {
+        meta: true,
+        overwrite: true,
+    };
+    let r = convert_pst(&e.pst, &e.out, &opts, &mut |_| {}, &AtomicBool::new(true));
+    assert!(matches!(r, Err(Error::Cancelled)));
+    assert_eq!(std::fs::read(e.out.join("fixture.tgz")).expect("tgz"), tgz);
+    assert_eq!(std::fs::read(e.out.join("fixture.log")).expect("log"), log);
+    assert!(!e.out.join("fixture.tgz.part").exists());
+    assert!(!e.out.join("fixture.log.part").exists());
 }

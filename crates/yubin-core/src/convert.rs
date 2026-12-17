@@ -356,19 +356,33 @@ fn convert_named(
     if cancelled {
         report.status = JobStatus::Cancelled;
         drop(writer); // menghapus .part
-        let _ = fs::write(&log_path, report.render());
+        // Dengan --overwrite, pasangan .tgz/.log lama harus tetap utuh: log batal hanya ditulis
+        // bila belum ada .tgz.
+        if !tgz_path.exists() {
+            let _ = fs::write(&log_path, report.render());
+        }
         return Err(Error::Cancelled);
     }
-    // Log ditulis sebelum TGZ terbit: tidak pernah ada `.tgz` final tanpa log, dan percobaan ulang
-    // tidak tertolak `OutputExists`. Gagal menulis log: `writer` di-drop, `.part` dihapus.
-    fs::write(&log_path, report.render()).map_err(|source| Error::Write {
+    // Log ditulis ke .log.part sebelum TGZ terbit, lalu di-rename: tidak pernah ada `.tgz` final
+    // tanpa log, dan kegagalan di sini tidak menyentuh pasangan lama (--overwrite). Gagal menulis
+    // log: `writer` di-drop dan `.tgz.part` dihapus.
+    let log_part = out_dir.join(format!("{stem}.log.part"));
+    if let Err(source) = fs::write(&log_part, report.render()) {
+        let _ = fs::remove_file(&log_part);
+        return Err(Error::Write {
+            path: log_part,
+            source,
+        });
+    }
+    if let Err(e) = writer.finish() {
+        let _ = fs::remove_file(&log_part);
+        return Err(e);
+    }
+    // Sisa risiko yang diterima: rename log gagal tepat setelah TGZ terbit (satu direktori, sangat kecil).
+    fs::rename(&log_part, &log_path).map_err(|source| Error::Write {
         path: log_path.clone(),
         source,
     })?;
-    if let Err(e) = writer.finish() {
-        let _ = fs::remove_file(&log_path);
-        return Err(e);
-    }
     on_progress(&Progress::Finished {
         written: report.total_written(),
         failed: report.total_failed(),

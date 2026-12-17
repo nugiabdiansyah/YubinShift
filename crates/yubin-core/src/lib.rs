@@ -5,8 +5,11 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod convert;
 pub mod error;
+pub mod inspect;
 pub mod layout;
+pub mod log;
 pub mod meta;
 pub mod mime;
 pub mod model;
@@ -14,7 +17,10 @@ pub mod pst;
 pub mod rtf;
 pub mod tgz;
 
+pub use convert::{ConvertOptions, Progress, convert_folder, convert_pst, find_psts, output_stem};
 pub use error::{Error, Result};
+pub use inspect::{FolderReport, InspectReport, inspect_pst};
+pub use log::JobReport;
 
 /// Versi aplikasi yang ditulis ke log job.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

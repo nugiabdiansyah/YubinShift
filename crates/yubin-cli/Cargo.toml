@@ -1,0 +1,25 @@
+[package]
+name = "yubin-cli"
+description = "CLI yubinshift: inspect dan convert PST ke TGZ Zimbra"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "yubinshift"
+path = "src/main.rs"
+
+[dependencies]
+yubin-core = { path = "../yubin-core" }
+anyhow.workspace = true
+clap.workspace = true
+ctrlc.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+pstsmith.workspace = true
+compressed-rtf.workspace = true
+flate2.workspace = true

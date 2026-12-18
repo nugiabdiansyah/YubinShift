@@ -1,0 +1,28 @@
+[package]
+name = "yubin-core"
+description = "Pembaca PST, pemetaan MAPI ke MIME, dan penulis TGZ Zimbra untuk YubinShift"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pstsmith.workspace = true
+compressed-rtf.workspace = true
+encoding_rs.workspace = true
+codepage.workspace = true
+mail-builder.workspace = true
+tar.workspace = true
+flate2.workspace = true
+sha2.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+pstsmith.workspace = true
+compressed-rtf.workspace = true
+tempfile.workspace = true
+mail-parser.workspace = true

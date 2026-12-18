@@ -1,0 +1,442 @@
+//! Job konversi: PST → satu `.tgz` (+ `<nama>.log`). PST dibaca dan ditulis per item; satu-satunya
+//! buffer yang diizinkan di RAM adalah MIME satu pesan (untuk ukuran header tar).
+
+use crate::error::{Error, Result, io_error_kind};
+use crate::layout::SkipReason;
+use crate::layout::{self, PlannedFolder, Special};
+use crate::log::{Failure, FolderStat, JobReport, JobStatus, SkippedFolder};
+use crate::meta::{FolderMeta, MessageMeta, ZFlags};
+use crate::mime;
+use crate::model::{MSGFLAG_FROMME, MSGFLAG_UNSENT, MessageData};
+use crate::pst::{PstReader, ReadOutcome, class_is_email};
+use crate::tgz::TgzWriter;
+use std::{
+    collections::BTreeMap,
+    fs,
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
+};
+
+#[derive(Debug, Clone, Copy)]
+pub struct ConvertOptions {
+    /// Tulis `.meta` minimum (default). `false` = `--no-meta`: hanya `.eml`.
+    pub meta: bool,
+    /// Timpa `.tgz` yang sudah ada.
+    pub overwrite: bool,
+}
+
+impl Default for ConvertOptions {
+    fn default() -> Self {
+        Self {
+            meta: true,
+            overwrite: false,
+        }
+    }
+}
+
+/// Kejadian progress untuk UI/CLI.
+#[derive(Debug, Clone)]
+pub enum Progress<'a> {
+    Started {
+        source: &'a str,
+        total_items: u64,
+    },
+    Folder {
+        path: &'a str,
+    },
+    /// `done` item sudah diproses (ditulis, dilewati, atau gagal) dari `total`.
+    Items {
+        done: u64,
+        total: u64,
+    },
+    Finished {
+        written: u64,
+        failed: u64,
+    },
+}
+
+/// Nama dasar keluaran: nama file PST tanpa ekstensi.
+pub fn output_stem(input: &Path) -> String {
+    input.file_stem().map_or_else(
+        || "output".to_string(),
+        |s| s.to_string_lossy().into_owned(),
+    )
+}
+
+/// Semua `.pst` (tidak peka huruf besar/kecil) langsung di dalam `dir`, terurut menurut nama.
+pub fn find_psts(dir: &Path) -> Result<Vec<PathBuf>> {
+    let rd = fs::read_dir(dir).map_err(|source| Error::Open {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    let mut out: Vec<PathBuf> = rd
+        .filter_map(std::result::Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pst")))
+        .collect();
+    out.sort();
+    Ok(out)
+}
+
+/// Mode folder: semua `.pst` di `dir`, satu per satu. Satu file yang gagal tidak menghentikan
+/// file berikutnya; pembatalan menghentikan seluruh batch.
+pub fn convert_folder(
+    dir: &Path,
+    out_dir: &Path,
+    opts: &ConvertOptions,
+    on_progress: &mut dyn FnMut(&Progress),
+    cancel: &AtomicBool,
+) -> Result<Vec<(PathBuf, Result<JobReport>)>> {
+    let files = find_psts(dir)?;
+    if files.is_empty() {
+        return Err(Error::NoPstFound(dir.to_path_buf()));
+    }
+    let mut used: BTreeMap<String, u32> = BTreeMap::new();
+    let mut results = Vec::new();
+    for f in files {
+        let base = output_stem(&f);
+        let n = used.entry(base.to_lowercase()).or_insert(0);
+        *n += 1;
+        let stem = if *n > 1 { format!("{base}-{n}") } else { base };
+        let r = convert_named(&f, out_dir, &stem, opts, on_progress, cancel);
+        let cancelled = matches!(r, Err(Error::Cancelled));
+        results.push((f, r));
+        if cancelled {
+            break;
+        }
+    }
+    Ok(results)
+}
+
+pub fn convert_pst(
+    input: &Path,
+    out_dir: &Path,
+    opts: &ConvertOptions,
+    on_progress: &mut dyn FnMut(&Progress),
+    cancel: &AtomicBool,
+) -> Result<JobReport> {
+    convert_named(
+        input,
+        out_dir,
+        &output_stem(input),
+        opts,
+        on_progress,
+        cancel,
+    )
+}
+
+struct Prepared {
+    eml: Vec<u8>,
+    /// JSON `.meta`; `None` bila mode `--no-meta`.
+    meta: Option<Vec<u8>>,
+    mtime: u64,
+    notes: Vec<&'static str>,
+}
+
+fn prepare(
+    msg: &MessageData,
+    seed: &str,
+    in_sent: bool,
+    folder_path: &str,
+    with_meta: bool,
+) -> std::io::Result<Prepared> {
+    let out = mime::build_eml(msg, seed)?;
+    let date = mime::received_unix(msg).filter(|d| *d > 0).unwrap_or(1);
+    let flags = ZFlags {
+        sent: in_sent || msg.message_flags & MSGFLAG_FROMME != 0,
+        attachment: out.regular_attachments > 0,
+        replied: matches!(msg.last_verb, Some(102 | 103)),
+        forwarded: msg.last_verb == Some(104),
+        flagged: msg.flag_status == Some(2),
+        draft: msg.message_flags & MSGFLAG_UNSENT != 0,
+        unread: mime::is_unread(msg),
+    };
+    // Dihitung sebelum ada yang ditulis: bila gagal, hanya item ini yang gagal.
+    let meta = if with_meta {
+        let m = MessageMeta::new(folder_path, date, &out.eml, flags);
+        Some(m.to_json().map_err(std::io::Error::other)?)
+    } else {
+        None
+    };
+    Ok(Prepared {
+        eml: out.eml,
+        meta,
+        mtime: date.unsigned_abs(),
+        notes: out.notes,
+    })
+}
+
+/// Hasil satu item. Kegagalan item (error maupun panic) tidak pernah menghentikan job.
+enum ItemResult {
+    Item(Prepared),
+    OutOfScope,
+    /// Jenis error saja, tanpa isi email.
+    Failed(String),
+    Panicked,
+}
+
+/// Menjalankan satu item di dalam `catch_unwind` (ADR 0001, syarat 3).
+fn guard(f: impl FnOnce() -> std::io::Result<Option<Prepared>>) -> ItemResult {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(Some(p))) => ItemResult::Item(p),
+        Ok(Ok(None)) => ItemResult::OutOfScope,
+        Ok(Err(e)) => ItemResult::Failed(io_error_kind(&e)),
+        Err(_) => ItemResult::Panicked,
+    }
+}
+
+fn convert_named(
+    input: &Path,
+    out_dir: &Path,
+    stem: &str,
+    opts: &ConvertOptions,
+    on_progress: &mut dyn FnMut(&Progress),
+    cancel: &AtomicBool,
+) -> Result<JobReport> {
+    let started = Instant::now();
+    let mut reader = PstReader::open(input)?;
+    let info = reader.info();
+    let tree = reader.folder_tree()?;
+    let plan = layout::plan(&tree, info.wastebasket_nid);
+    let total: u64 = plan
+        .iter()
+        .filter(|f| f.skip.is_none())
+        .map(|f| f.item_count)
+        .sum();
+
+    fs::create_dir_all(out_dir).map_err(|source| Error::Write {
+        path: out_dir.to_path_buf(),
+        source,
+    })?;
+    let tgz_path = out_dir.join(format!("{stem}.tgz"));
+    let log_path = out_dir.join(format!("{stem}.log"));
+    if tgz_path.exists() && !opts.overwrite {
+        return Err(Error::OutputExists(tgz_path));
+    }
+    let source_name = input
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let source_bytes = fs::metadata(input).map(|m| m.len()).unwrap_or(0);
+
+    let mut report = JobReport {
+        app_version: crate::APP_VERSION.to_string(),
+        source_name: source_name.clone(),
+        source_bytes,
+        output_name: format!("{stem}.tgz"),
+        format: if info.ansi { "ansi" } else { "unicode" }.to_string(),
+        password_protected: info.password_protected,
+        meta: opts.meta,
+        status: JobStatus::Completed,
+        duration_ms: 0,
+        folders: Vec::new(),
+        empty_folder_metas: 0,
+        skipped_folders: Vec::new(),
+        failures: Vec::new(),
+        failures_truncated: 0,
+    };
+
+    on_progress(&Progress::Started {
+        source: &source_name,
+        total_items: total,
+    });
+    let mut writer = TgzWriter::create(&tgz_path)?;
+    let mut seq: u64 = 0;
+    let mut done: u64 = 0;
+    let mut cancelled = false;
+
+    'folders: for folder in &plan {
+        if let Some(reason) = &folder.skip {
+            report.skipped_folders.push(SkippedFolder {
+                folder: folder.path.clone(),
+                reason: match reason {
+                    SkipReason::NonMail(c) => format!("bukan folder email ({c})"),
+                    SkipReason::Unreadable(e) => format!("tidak bisa dibuka ({e})"),
+                },
+            });
+            match reason {
+                SkipReason::Unreadable(e) => report.push_failure(Failure {
+                    folder: folder.path.clone(),
+                    item: None,
+                    reason: e.clone(),
+                }),
+                // Item di folder non-email dihitung sebagai dilewati (di luar lingkup).
+                SkipReason::NonMail(_) => report.folders.push(FolderStat {
+                    path: folder.path.clone(),
+                    skipped_out_of_scope: folder.item_count,
+                    ..FolderStat::default()
+                }),
+            }
+            continue;
+        }
+        on_progress(&Progress::Folder { path: &folder.path });
+        let mut stat = FolderStat {
+            path: folder.path.clone(),
+            ..FolderStat::default()
+        };
+        let items = match reader.folder_items(folder.nid) {
+            Ok(i) => i,
+            Err(e) => {
+                report.push_failure(Failure {
+                    folder: folder.path.clone(),
+                    item: None,
+                    reason: e.to_string(),
+                });
+                report.folders.push(stat);
+                continue;
+            }
+        };
+        for nid in items {
+            if cancel.load(Ordering::Relaxed) {
+                cancelled = true;
+                report.folders.push(stat);
+                break 'folders;
+            }
+            stat.read += 1;
+            let seed = format!("{}/{nid:x}", folder.path);
+            let in_sent = folder.in_special == Some(Special::Sent);
+            let res = guard(|| match reader.read_message(nid, &class_is_email)? {
+                ReadOutcome::OutOfScope(_) => Ok(None),
+                ReadOutcome::Message(m) => {
+                    prepare(&m, &seed, in_sent, &folder.path, opts.meta).map(Some)
+                }
+            });
+            match res {
+                ItemResult::Item(p) => {
+                    seq += 1;
+                    write_message(&mut writer, folder, seq, &p)?;
+                    stat.written += 1;
+                    for n in p.notes {
+                        *stat.notes.entry(n.to_string()).or_insert(0) += 1;
+                    }
+                }
+                ItemResult::OutOfScope => stat.skipped_out_of_scope += 1,
+                ItemResult::Failed(reason) => {
+                    stat.failed += 1;
+                    report.push_failure(Failure {
+                        folder: folder.path.clone(),
+                        item: Some(nid),
+                        reason,
+                    });
+                }
+                ItemResult::Panicked => {
+                    stat.failed += 1;
+                    stat.panics += 1;
+                    report.push_failure(Failure {
+                        folder: folder.path.clone(),
+                        item: Some(nid),
+                        reason: "panic di parser atau penyusun MIME (item dilewati)".into(),
+                    });
+                    // Panic bisa terjadi saat lock internal parser dipegang dan men-poison `Mutex`
+                    // reader; tanpa dibuka ulang, semua item berikutnya ikut gagal. NID tetap valid.
+                    reader = PstReader::open(input)?;
+                }
+            }
+            done += 1;
+            on_progress(&Progress::Items { done, total });
+        }
+        if opts.meta && stat.written == 0 && folder.special.is_none() {
+            let (parent, _) = folder.path.rsplit_once('/').unwrap_or(("", ""));
+            let entry = if parent.is_empty() {
+                format!("{}.meta", folder.name)
+            } else {
+                format!("{parent}/{}.meta", folder.name)
+            };
+            let json = FolderMeta::new(&folder.path, &folder.name)
+                .to_json()
+                .map_err(|e| Error::Internal(e.to_string()))?;
+            writer.append(&entry, 0, &json)?;
+            report.empty_folder_metas += 1;
+        }
+        report.folders.push(stat);
+    }
+
+    report.duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    if cancelled {
+        report.status = JobStatus::Cancelled;
+        drop(writer); // menghapus .part
+        // Dengan --overwrite, pasangan .tgz/.log lama harus tetap utuh: log batal hanya ditulis
+        // bila belum ada .tgz.
+        if !tgz_path.exists() {
+            let _ = fs::write(&log_path, report.render());
+        }
+        return Err(Error::Cancelled);
+    }
+    // Log ditulis ke .log.part sebelum TGZ terbit, lalu di-rename: tidak pernah ada `.tgz` final
+    // tanpa log, dan kegagalan di sini tidak menyentuh pasangan lama (--overwrite). Gagal menulis
+    // log: `writer` di-drop dan `.tgz.part` dihapus.
+    let log_part = out_dir.join(format!("{stem}.log.part"));
+    if let Err(source) = fs::write(&log_part, report.render()) {
+        let _ = fs::remove_file(&log_part);
+        return Err(Error::Write {
+            path: log_part,
+            source,
+        });
+    }
+    if let Err(e) = writer.finish() {
+        let _ = fs::remove_file(&log_part);
+        return Err(e);
+    }
+    // Sisa risiko yang diterima: rename log gagal tepat setelah TGZ terbit (satu direktori, sangat kecil).
+    fs::rename(&log_part, &log_path).map_err(|source| Error::Write {
+        path: log_path.clone(),
+        source,
+    })?;
+    on_progress(&Progress::Finished {
+        written: report.total_written(),
+        failed: report.total_failed(),
+    });
+    Ok(report)
+}
+
+fn write_message(w: &mut TgzWriter, folder: &PlannedFolder, seq: u64, p: &Prepared) -> Result<()> {
+    let base = format!("{}/{seq:010}.eml", folder.path);
+    if let Some(meta) = &p.meta {
+        // `.meta` ditulis tepat sebelum `.eml` pasangannya.
+        w.append(&format!("{base}.meta"), p.mtime, meta)?;
+    }
+    w.append(&base, p.mtime, &p.eml)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io;
+
+    fn prepared() -> Prepared {
+        Prepared {
+            eml: Vec::new(),
+            meta: None,
+            mtime: 1,
+            notes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_failing_item_is_classified_not_propagated() {
+        assert!(matches!(
+            guard(|| Ok(Some(prepared()))),
+            ItemResult::Item(_)
+        ));
+        assert!(matches!(guard(|| Ok(None)), ItemResult::OutOfScope));
+        let e = io::Error::new(io::ErrorKind::InvalidData, "InvalidTableColumnSize(8)");
+        match guard(|| Err(e)) {
+            ItemResult::Failed(r) => assert!(r.contains("InvalidData"), "{r}"),
+            _ => panic!("harus Failed"),
+        }
+    }
+
+    #[test]
+    fn a_panicking_item_is_caught() {
+        let r = guard(|| {
+            let v: Vec<u8> = Vec::new();
+            let i = v.len() + 5;
+            Ok(Some(Prepared {
+                eml: vec![v[i]],
+                ..prepared()
+            }))
+        });
+        assert!(matches!(r, ItemResult::Panicked));
+    }
+}

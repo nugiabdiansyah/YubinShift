@@ -1,6 +1,6 @@
 [package]
 name = "yubin-cli"
-description = "CLI yubinshift: inspect dan convert PST ke TGZ Zimbra"
+description = "CLI yubinshift: inspect, list, show, dan convert PST ke TGZ Zimbra"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 yubin-core = { path = "../yubin-core" }
 anyhow.workspace = true
+chrono.workspace = true
 clap.workspace = true
 ctrlc.workspace = true
 serde_json.workspace = true

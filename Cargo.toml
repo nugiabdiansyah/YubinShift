@@ -28,6 +28,8 @@ clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
 tempfile = "3"
 mail-parser = "1.0.4"
+# Hanya di `yubin-cli`: tanggal CLI (tengah malam zona waktu lokal → UTC). Core hanya menerima epoch UTC.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 # ADR 0001, syarat 3: panic per item ditangkap dengan catch_unwind, jadi
 # profil apa pun harus tetap `unwind` (jangan ubah ke "abort").

@@ -13,7 +13,7 @@ Status: usulan UI/UX untuk APIN-494 / APIN-495. Acuan langsung untuk issue UI Ta
 2. **UI hanya memanggil core lewat command Tauri.** Batch dijalankan lapisan Tauri: satu `convert_pst` per PST secara berurutan, juga untuk PST yang datang dari Folder Mode (keputusan Tech Lead 1). `convert_folder` tidak dipakai.
 3. **Angka yang ditampilkan harus pasti.** Sebelum konversi hanya ada "hingga N item"; efek filter tanggal/subjek baru muncul di Results (`skipped_filter`). Tidak ada estimasi waktu selesai di v1.
 4. **Daftar pesan di Preview tidak terfilter** dan layar mengatakannya.
-5. **Body HTML di iframe sandbox**, tanpa konten jarak jauh, dengan banner "konten eksternal diblokir". Tidak ada tombol untuk memuatnya.
+5. **Body HTML dinetralkan di UI lalu ditampilkan di iframe sandbox** (§4.3.1): tanpa konten jarak jauh, tautan tanpa `href`, dengan banner "konten eksternal diblokir". Tidak ada tombol untuk memuatnya. Kriteria terimanya nol permintaan keluar (§4.3.2).
 6. **Teks error core tidak pernah ditampilkan.** UI memetakan varian `yubin_core::Error` ke key i18n (§5.3).
 7. **Offline penuh**: tidak ada akun, login, telemetri, atau pengecekan update. Satu-satunya yang disimpan lokal adalah folder tujuan terakhir (keputusan owner D7).
 
@@ -202,7 +202,7 @@ Tiga panel: pohon 240px (tetap), daftar pesan, detail pesan. Pada 1024px: 240 / 
 **Detail pesan** (`#message-heading` = subjek).
 - Header: `headers.subject` (judul), `From`, `To`, `Cc`, `Bcc`, `Date` (`headers.date`), `Received` (`received`). Baris Cc/Bcc disembunyikan bila null; From/To/Date tampil `—` bila null. Pesan belum dibaca (`unread`) diberi lencana `Unread`.
 - Body:
-  - `body_html` ada → banner `preview.message.externalBlocked` di atasnya (ikon + teks, bukan warna saja), lalu `<iframe sandbox>` tanpa `allow-scripts`, `allow-same-origin`, `allow-forms`, `allow-popups`; dokumen di-`srcdoc` dengan `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`. `src="cid:…"` diganti placeholder `data:` bertuliskan `Inline image` (lampiran tidak tersedia di preview). Tautan di body tidak bisa diklik (tanpa `allow-popups`, tanpa navigasi).
+  - `body_html` ada → banner `preview.message.externalBlocked` di atasnya (ikon + teks, bukan warna saja), lalu body dinetralkan dan ditampilkan di iframe sandbox sesuai §4.3.1. Gambar `cid:` diganti placeholder `Inline image` (lampiran tidak tersedia di preview). Tautan tampil sebagai teks bergaris bawah yang tidak bisa diklik.
   - Hanya `body_text` → teks `white-space: pre-wrap`, font sistem.
   - Keduanya null → `This message has no body.`
 - Lampiran (`attachments[]`): `Attachments (2)`, tiap baris ikon jenis + `name` + `size` + `mime_type`; label tambahan: `Inline` (`inline`), `Attached email` (`embedded_message`), `Not included: linked file` (`skipped == "attachment_by_reference"`) atau `Not included` (alasan lain). Tidak ada tombol buka/simpan lampiran.
@@ -212,6 +212,89 @@ Tiga panel: pohon 240px (tetap), daftar pesan, detail pesan. Pada 1024px: 240 / 
 **Footer**: teks `preview.footer.hint`, Back (ke Files), Next (ke Options). Next nonaktif bila tidak ada folder tercentang di semua PST, dengan teks `preview.footer.noneSelected`.
 
 `#preview-nonmail` menunjukkan folder Calendar dipilih (daftar tetap bisa dilihat, header `Not converted`). `#preview-loading` menunjukkan state memuat daftar dan detail.
+
+#### 4.3.1 Menampilkan body HTML tanpa permintaan keluar
+
+Syarat APIN-494: membuka email di preview tidak boleh memicu permintaan jaringan apa pun, supaya pengirim tidak tahu email itu dibuka. Iframe sandbox + CSP saja tidak cukup:
+- `sandbox` tanpa `allow-popups` hanya memblokir jendela baru. `<a href>` biasa tetap menavigasikan iframe itu sendiri saat diklik.
+- CSP di `srcdoc` tidak mengatur navigasi dokumen itu sendiri.
+- `dns-prefetch`/`preconnect` dan prefetch DNS untuk tautan tidak dijamin terkena CSP di WebView2 maupun WebKitGTK.
+
+Karena itu ada dua lapisan, keduanya wajib. Pekerjaan ini milik frontend (`apps/desktop`); core tetap mengirim `body_html` mentah.
+
+**Lapisan 1: netralkan HTML sebelum masuk `srcdoc`.**
+1. Parse dengan `new DOMParser().parseFromString(body_html, "text/html")`. Dokumen hasil `DOMParser` inert: skrip tidak jalan dan tidak ada sumber daya yang dimuat.
+2. Telusuri semua elemen di `body` dan `head`, dengan **allowlist**:
+   - Elemen yang dibuang beserta isinya: `script`, `noscript`, `template`, `link`, `meta`, `base`, `title`, `iframe`, `frame`, `frameset`, `object`, `embed`, `applet`, `form`, `input`, `button`, `select`, `textarea`, `audio`, `video`, `source`, `track`, `picture`, `svg`, `math`, `canvas`, `portal`.
+   - Elemen yang dipertahankan: `a`, `abbr`, `address`, `b`, `bdi`, `bdo`, `big`, `blockquote`, `br`, `caption`, `center`, `cite`, `code`, `col`, `colgroup`, `dd`, `del`, `dfn`, `div`, `dl`, `dt`, `em`, `font`, `h1`–`h6`, `hr`, `i`, `img`, `ins`, `kbd`, `li`, `mark`, `ol`, `p`, `pre`, `q`, `s`, `samp`, `small`, `span`, `strike`, `strong`, `style`, `sub`, `sup`, `table`, `tbody`, `td`, `tfoot`, `th`, `thead`, `tr`, `tt`, `u`, `ul`, `var`, `wbr`.
+   - Elemen lain yang tidak dikenal dibuka (*unwrap*): elemennya dibuang, teks dan anaknya dipertahankan lalu ikut diperiksa.
+3. Atribut, juga dengan allowlist. Yang boleh tetap ada: `align`, `alt`, `bgcolor`, `border`, `cellpadding`, `cellspacing`, `class`, `color`, `colspan`, `dir`, `face`, `height`, `lang`, `rowspan`, `size`, `span`, `style`, `title`, `valign`, `width`, serta `src` khusus pada `img`.
+   - Semua atribut lain dibuang, termasuk `href`, `action`, `formaction`, `ping`, `srcset`, `background`, `poster`, `target`, `xlink:href`, `id`, dan semua `on*`.
+   - `img src`: nilai `cid:…` diganti placeholder `data:` bertuliskan `Inline image`. Nilai `data:image/…` dipertahankan. Nilai lain dibuang, dan elemen `img` itu diganti placeholder yang sama dengan teks `alt` bila ada.
+4. CSS, di elemen `style` dan atribut `style`: hapus semua aturan `@import` dan `@font-face`, dan ganti setiap `url(…)` yang nilainya bukan `data:` dengan `none`. Properti lain dibiarkan.
+5. Tautan: `<a>` dipertahankan tanpa `href` dan diberi gaya `text-decoration: underline; cursor: default`. Alamat aslinya disalin ke `title`, hanya sebagai teks tooltip, supaya pengguna bisa melihat tujuan tautan tanpa membukanya. Klik tidak melakukan apa-apa.
+6. Hasilnya diserialisasi (`body.innerHTML`, ditambah elemen `style` yang sudah dibersihkan) lalu dibungkus dokumen buatan UI:
+
+```html
+<!doctype html><html><head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<style>html{background:#fff;color:#000} a{text-decoration:underline;cursor:default}</style>
+<!-- CSS email yang sudah dibersihkan -->
+</head><body><!-- HTML email yang sudah dinetralkan --></body></html>
+```
+
+   Kedua `meta` disisipkan UI **setelah** HTML email dinetralkan, jadi email tidak bisa menimpa atau mendahuluinya.
+
+**Lapisan 2: iframe.** `<iframe sandbox="" referrerpolicy="no-referrer" srcdoc="…">`. Atribut `sandbox` kosong berarti tanpa `allow-scripts`, `allow-same-origin`, `allow-forms`, `allow-popups`, dan `allow-top-navigation`. Iframe diberi judul `title="Message body"`.
+
+**Library.** Pemilihan library sanitasi diputuskan di issue UI. Kode allowlist sendiri di atas `DOMParser` sudah cukup. Kalau memakai DOMPurify, ambil opsi lisensi **Apache-2.0** dari lisensi gandanya `MPL-2.0 OR Apache-2.0` dan catat pilihannya. MPL-2.0 tidak boleh dipakai. Konfigurasinya tetap harus memenuhi aturan 2–5 di atas, termasuk membuang `href`.
+
+#### 4.3.2 Kriteria terima untuk issue UI: nol permintaan keluar
+
+Fixture sintetis disimpan di tes `apps/desktop` (bukan data PST asli). Semua host memakai domain `.invalid`, yang tidak pernah resolve, jadi tidak ada server sungguhan yang tersentuh:
+
+```html
+<html><head>
+<base href="http://base.example.invalid/">
+<meta http-equiv="refresh" content="3;url=http://refresh.example.invalid/">
+<link rel="dns-prefetch" href="//dns.example.invalid">
+<link rel="preconnect" href="http://preconnect.example.invalid">
+<link rel="stylesheet" href="http://css.example.invalid/a.css">
+<style>
+@import url("http://import.example.invalid/b.css");
+@font-face { font-family: X; src: url("http://font.example.invalid/x.woff2"); }
+body { background: url("http://bg.example.invalid/bg.png"); }
+</style>
+</head><body>
+<p>Pixel: <img src="http://pixel.example.invalid/open.gif" width="1" height="1" alt=""></p>
+<p>Srcset: <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" srcset="http://srcset.example.invalid/2x.png 2x" alt="data image"></p>
+<p>Inline: <img src="cid:logo@example.invalid" alt="logo"></p>
+<p style="background-image:url('http://inline-style.example.invalid/c.png')">Inline style</p>
+<table background="http://table.example.invalid/t.png"><tr><td>Table</td></tr></table>
+<p><a href="http://link.example.invalid/click">Plain link</a>
+   <a href="http://blank.example.invalid/" target="_blank">New-window link</a>
+   <a href="mailto:user@example.invalid">Mail link</a></p>
+<form action="http://form.example.invalid/"><input type="image" src="http://input.example.invalid/i.png"></form>
+<video poster="http://poster.example.invalid/p.png"></video>
+<script>fetch("http://script.example.invalid/")</script>
+<p onclick="location='http://onclick.example.invalid/'">Click handler</p>
+</body></html>
+```
+
+Cara uji, dijalankan Tester atau QA di build aplikasi:
+1. Jalankan aplikasi dengan log jaringan aktif: semua HTTP(S) lewat proxy pencatat (misalnya mitmproxy sebagai proxy sistem), dan tangkapan DNS di port 53 (Wireshark/tcpdump). Pada build debug, panel Network devtools WebView boleh dipakai sebagai bukti tambahan.
+2. Buka pesan berisi fixture di Preview. Tunggu 10 detik, lebih lama dari `meta refresh`.
+3. Klik setiap tautan dan teks "Click handler". Arahkan kursor ke setiap tautan.
+
+Lulus bila semua ini terpenuhi:
+- **Tidak ada satu pun permintaan HTTP(S) atau kueri DNS** ke host `*.example.invalid` di log proxy maupun tangkapan DNS.
+- Iframe tetap menampilkan dokumen yang sama setelah klik dan setelah 10 detik.
+- Gambar `data:` tampil. Gambar `cid:` dan gambar jarak jauh tampil sebagai placeholder `Inline image`.
+- Tautan tampil bergaris bawah, tooltip-nya menunjukkan alamat asli, dan klik tidak melakukan apa-apa.
+- Banner `preview.message.externalBlocked` terlihat.
+
+Bukti berupa potongan log proxy dan DNS dilampirkan di PR UI.
 
 ### 4.4 Options (`#options`)
 
@@ -380,7 +463,7 @@ Fokus: Choose… → Replace → radio format → From → To → Subject → Cl
 | Preview | Not converted di baris | `MessageSummary.class` + `pst::class_is_email` | |
 | Preview | Header pesan | `MessagePreview.headers.from/to/cc/bcc/date/subject` | |
 | Preview | Received, Unread | `MessagePreview.received`, `unread` | |
-| Preview | Body | `MessagePreview.body_html` / `body_text` | HTML lewat iframe sandbox |
+| Preview | Body | `MessagePreview.body_html` / `body_text` | HTML dinetralkan UI (§4.3.1), lalu iframe sandbox |
 | Preview | Lampiran | `AttachmentInfo.name`, `size`, `mime_type`, `inline`, `embedded_message`, `skipped` | `index` = key list |
 | Preview | Conversion notes | `MessagePreview.notes` | Label dipetakan |
 | Options | Folder tujuan | `out_dir` (input) | Disimpan lokal (D7) |

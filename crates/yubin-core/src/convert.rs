@@ -2,6 +2,7 @@
 //! buffer yang diizinkan di RAM adalah MIME satu pesan (untuk ukuran header tar).
 
 use crate::error::{Error, Result, io_error_kind};
+use crate::filter::{Filter, FilterReason};
 use crate::layout::SkipReason;
 use crate::layout::{self, PlannedFolder, Special};
 use crate::log::{Failure, FolderStat, JobReport, JobStatus, SkippedFolder};
@@ -19,12 +20,14 @@ use std::{
     time::Instant,
 };
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ConvertOptions {
     /// Tulis `.meta` minimum (default). `false` = `--no-meta`: hanya `.eml`.
     pub meta: bool,
     /// Timpa `.tgz` yang sudah ada.
     pub overwrite: bool,
+    /// Filter folder, tanggal, dan subjek. Kosong berarti semua dikonversi.
+    pub filter: Filter,
 }
 
 impl Default for ConvertOptions {
@@ -32,6 +35,7 @@ impl Default for ConvertOptions {
         Self {
             meta: true,
             overwrite: false,
+            filter: Filter::default(),
         }
     }
 }
@@ -89,6 +93,10 @@ pub fn convert_folder(
     on_progress: &mut dyn FnMut(&Progress),
     cancel: &AtomicBool,
 ) -> Result<Vec<(PathBuf, Result<JobReport>)>> {
+    // ID folder hanya bermakna untuk satu PST; tolak sebelum ada yang dikerjakan.
+    if !opts.filter.folders.is_empty() || !opts.filter.exclude_folders.is_empty() {
+        return Err(Error::FolderFilterInBatch);
+    }
     let files = find_psts(dir)?;
     if files.is_empty() {
         return Err(Error::NoPstFound(dir.to_path_buf()));
@@ -143,7 +151,7 @@ fn prepare(
     with_meta: bool,
 ) -> std::io::Result<Prepared> {
     let out = mime::build_eml(msg, seed)?;
-    let date = mime::received_unix(msg).filter(|d| *d > 0).unwrap_or(1);
+    let date = mime::meta_date_unix(msg).unwrap_or(1);
     let flags = ZFlags {
         sent: in_sent || msg.message_flags & MSGFLAG_FROMME != 0,
         attachment: out.regular_attachments > 0,
@@ -168,20 +176,29 @@ fn prepare(
     })
 }
 
+/// Hasil membaca satu item di dalam `guard`.
+enum Step {
+    Item(Prepared),
+    OutOfScope,
+    Filtered(FilterReason),
+}
+
 /// Hasil satu item. Kegagalan item (error maupun panic) tidak pernah menghentikan job.
 enum ItemResult {
     Item(Prepared),
     OutOfScope,
+    Filtered(FilterReason),
     /// Jenis error saja, tanpa isi email.
     Failed(String),
     Panicked,
 }
 
 /// Menjalankan satu item di dalam `catch_unwind` (ADR 0001, syarat 3).
-fn guard(f: impl FnOnce() -> std::io::Result<Option<Prepared>>) -> ItemResult {
+fn guard(f: impl FnOnce() -> std::io::Result<Step>) -> ItemResult {
     match catch_unwind(AssertUnwindSafe(f)) {
-        Ok(Ok(Some(p))) => ItemResult::Item(p),
-        Ok(Ok(None)) => ItemResult::OutOfScope,
+        Ok(Ok(Step::Item(p))) => ItemResult::Item(p),
+        Ok(Ok(Step::OutOfScope)) => ItemResult::OutOfScope,
+        Ok(Ok(Step::Filtered(r))) => ItemResult::Filtered(r),
         Ok(Err(e)) => ItemResult::Failed(io_error_kind(&e)),
         Err(_) => ItemResult::Panicked,
     }
@@ -200,10 +217,13 @@ fn convert_named(
     let info = reader.info();
     let tree = reader.folder_tree()?;
     let plan = layout::plan(&tree, info.wastebasket_nid);
+    // Sebelum ada berkas atau folder yang dibuat: ID folder yang tidak dikenal menggagalkan job.
+    let filter = opts.filter.compile(&tree, &plan)?;
     let total: u64 = plan
         .iter()
-        .filter(|f| f.skip.is_none())
-        .map(|f| f.item_count)
+        .zip(&filter.selected)
+        .filter(|(f, sel)| **sel && f.skip.is_none())
+        .map(|(f, _)| f.item_count)
         .sum();
 
     fs::create_dir_all(out_dir).map_err(|source| Error::Write {
@@ -228,6 +248,7 @@ fn convert_named(
         format: if info.ansi { "ansi" } else { "unicode" }.to_string(),
         password_protected: info.password_protected,
         meta: opts.meta,
+        filter: opts.filter.summary(),
         status: JobStatus::Completed,
         duration_ms: 0,
         folders: Vec::new(),
@@ -246,7 +267,17 @@ fn convert_named(
     let mut done: u64 = 0;
     let mut cancelled = false;
 
-    'folders: for folder in &plan {
+    'folders: for (folder, selected) in plan.iter().zip(&filter.selected) {
+        if !selected {
+            // Tidak dibuka sama sekali; semua itemnya dilewati karena filter folder.
+            report.folders.push(FolderStat {
+                path: folder.path.clone(),
+                items: folder.item_count,
+                skipped_filter: folder.item_count,
+                ..FolderStat::default()
+            });
+            continue;
+        }
         if let Some(reason) = &folder.skip {
             report.skipped_folders.push(SkippedFolder {
                 folder: folder.path.clone(),
@@ -264,6 +295,7 @@ fn convert_named(
                 // Item di folder non-email dihitung sebagai dilewati (di luar lingkup).
                 SkipReason::NonMail(_) => report.folders.push(FolderStat {
                     path: folder.path.clone(),
+                    items: folder.item_count,
                     skipped_out_of_scope: folder.item_count,
                     ..FolderStat::default()
                 }),
@@ -273,6 +305,7 @@ fn convert_named(
         on_progress(&Progress::Folder { path: &folder.path });
         let mut stat = FolderStat {
             path: folder.path.clone(),
+            items: folder.item_count,
             ..FolderStat::default()
         };
         let items = match reader.folder_items(folder.nid) {
@@ -296,10 +329,13 @@ fn convert_named(
             stat.read += 1;
             let seed = format!("{}/{nid:x}", folder.path);
             let in_sent = folder.in_special == Some(Special::Sent);
-            let res = guard(|| match reader.read_message(nid, &class_is_email)? {
-                ReadOutcome::OutOfScope(_) => Ok(None),
-                ReadOutcome::Message(m) => {
-                    prepare(&m, &seed, in_sent, &folder.path, opts.meta).map(Some)
+            let res = guard(|| {
+                match reader.read_message(nid, &class_is_email, &|m| filter.check(m))? {
+                    ReadOutcome::OutOfScope(_) => Ok(Step::OutOfScope),
+                    ReadOutcome::Filtered(r) => Ok(Step::Filtered(r)),
+                    ReadOutcome::Message(m) => {
+                        prepare(&m, &seed, in_sent, &folder.path, opts.meta).map(Step::Item)
+                    }
                 }
             });
             match res {
@@ -312,6 +348,12 @@ fn convert_named(
                     }
                 }
                 ItemResult::OutOfScope => stat.skipped_out_of_scope += 1,
+                ItemResult::Filtered(reason) => {
+                    stat.skipped_filter += 1;
+                    if reason == FilterReason::DateMissing {
+                        *stat.notes.entry("filtered_no_date".into()).or_insert(0) += 1;
+                    }
+                }
                 ItemResult::Failed(reason) => {
                     stat.failed += 1;
                     report.push_failure(Failure {
@@ -416,10 +458,17 @@ mod tests {
     #[test]
     fn a_failing_item_is_classified_not_propagated() {
         assert!(matches!(
-            guard(|| Ok(Some(prepared()))),
+            guard(|| Ok(Step::Item(prepared()))),
             ItemResult::Item(_)
         ));
-        assert!(matches!(guard(|| Ok(None)), ItemResult::OutOfScope));
+        assert!(matches!(
+            guard(|| Ok(Step::OutOfScope)),
+            ItemResult::OutOfScope
+        ));
+        assert!(matches!(
+            guard(|| Ok(Step::Filtered(FilterReason::Date))),
+            ItemResult::Filtered(FilterReason::Date)
+        ));
         let e = io::Error::new(io::ErrorKind::InvalidData, "InvalidTableColumnSize(8)");
         match guard(|| Err(e)) {
             ItemResult::Failed(r) => assert!(r.contains("InvalidData"), "{r}"),
@@ -432,7 +481,7 @@ mod tests {
         let r = guard(|| {
             let v: Vec<u8> = Vec::new();
             let i = v.len() + 5;
-            Ok(Some(Prepared {
+            Ok(Step::Item(Prepared {
                 eml: vec![v[i]],
                 ..prepared()
             }))

@@ -46,8 +46,8 @@ afterEach(() => {
   clearMocks();
 });
 
-const until = async (ok: () => boolean) => {
-  for (let i = 0; i < 100 && !ok(); i += 1) await wait(50);
+const until = async (ok: () => boolean, tries = 100) => {
+  for (let i = 0; i < tries && !ok(); i += 1) await wait(50);
   if (!ok()) throw new Error(`condition not met; layar: ${host.textContent?.slice(0, 300)}`);
 };
 const enabled = (name: string) => {
@@ -75,5 +75,7 @@ describe("Start conversion", () => {
     await wait(400);
     expect(calls.filter((c) => c === "convert_start")).toHaveLength(1);
     expect(calls.filter((c) => c === "plan_outputs")).toHaveLength(1);
-  });
+    // Batch mock masih menjalankan timer; tunggu sampai Results supaya tidak ada event setelah teardown.
+    await until(() => enabled("Start over"), 400);
+  }, 30_000);
 });

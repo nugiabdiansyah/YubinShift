@@ -64,6 +64,17 @@ impl SessionSlot {
         let (path, session) = self
             .current()
             .ok_or_else(|| UiError::new("session_closed"))?;
+        self.call_on(path, session, f)
+    }
+
+    /// `call` untuk sesi `session` (PST `path`) yang sudah diambil dari slot. Dipisah supaya tes bisa
+    /// menjalankannya dengan sesi yang sudah usang.
+    fn call_on<T>(
+        &self,
+        path: PathBuf,
+        session: Arc<PstSession>,
+        f: impl Fn(&PstSession) -> Result<T, Error>,
+    ) -> Result<T, UiError> {
         match f(&session) {
             Err(Error::SessionClosed) => {}
             other => return other.map_err(Into::into),
@@ -76,8 +87,16 @@ impl SessionSlot {
         let session = {
             let mut slot = self.slot();
             match slot.as_ref() {
-                // Sesi sudah diganti (dibuka ulang oleh permintaan lain, atau `session_open` baru).
-                Some(a) if !Arc::ptr_eq(&a.session, &session) => a.session.clone(),
+                // Sesi sudah diganti. Dipakai ulang hanya bila untuk PST yang sama (dibuka ulang oleh
+                // permintaan lain). PST lain (`session_open` baru): ID folder/pesan permintaan ini
+                // milik PST sebelumnya, jadi `f` tidak boleh dijalankan di sana.
+                Some(a) if !Arc::ptr_eq(&a.session, &session) => {
+                    if a.path == path {
+                        a.session.clone()
+                    } else {
+                        return Err(UiError::new("session_closed"));
+                    }
+                }
                 // Sesi lama sudah ditutup `session_close`: jangan dihidupkan lagi.
                 None => return Err(UiError::new("session_closed")),
                 Some(_) => {
@@ -171,6 +190,48 @@ mod tests {
         // Pekerja berhenti di luar pengetahuan slot.
         s.current().unwrap().1.close();
         let page = s.call(|x| x.list_messages(id, 0, 5)).unwrap();
+        assert!(page.total > 0);
+    }
+
+    #[test]
+    fn stale_request_never_runs_on_another_pst() {
+        let (_d, pst_a) = fixture();
+        let dir_b = tempfile::tempdir().unwrap();
+        let pst_b = dir_b.path().join("lain.pst");
+        synthetic::build(&pst_b).unwrap(); // ID folder standar sama dengan PST A
+        let s = SessionSlot::default();
+        let report = s.open(pst_a.clone()).unwrap();
+        let id = inbox(&report);
+        let (path_a, session_a) = s.current().unwrap();
+        // Permintaan untuk A sudah mengambil sesinya, lalu `session_open(B)` menutup A dan membuka B.
+        s.open(pst_b).unwrap();
+        let runs_on_b = std::cell::Cell::new(0);
+        let r = s.call_on(path_a, session_a, |x| {
+            let r = x.list_messages(id, 0, 5);
+            if r.is_ok() {
+                runs_on_b.set(runs_on_b.get() + 1);
+            }
+            r
+        });
+        assert_eq!(r.unwrap_err().code, "session_closed");
+        assert_eq!(runs_on_b.get(), 0, "tidak ada data dari B");
+        // Sesi B tetap utuh dan bisa dipakai.
+        assert!(s.call(|x| x.list_messages(id, 0, 5)).unwrap().total > 0);
+    }
+
+    #[test]
+    fn stale_request_reuses_a_reopened_session_of_the_same_pst() {
+        let (_d, pst) = fixture();
+        let s = SessionSlot::default();
+        let report = s.open(pst).unwrap();
+        let id = inbox(&report);
+        let (path, stale) = s.current().unwrap();
+        stale.close();
+        // Permintaan lain sudah membuka ulang PST yang sama.
+        assert!(s.call(|x| x.list_messages(id, 0, 5)).is_ok());
+        let page = s
+            .call_on(path, stale, |x| x.list_messages(id, 0, 5))
+            .unwrap();
         assert!(page.total > 0);
     }
 

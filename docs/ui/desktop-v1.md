@@ -123,7 +123,7 @@ Setiap layar punya mockup `#<id>` di `desktop-v1.html`.
 
 - Setiap file baru ditambahkan di akhir daftar dengan status **Reading folders…** (spinner + teks), lalu Tauri memanggil `inspect_pst(path)` (atau `PstSession::open` + `inspect`) satu per satu, berurutan. Baris yang sedang dibaca tetap bisa dihapus.
 - **Path yang sama ditambahkan lagi**: tidak ditambahkan; footer `files.duplicatePath` ("Already in the list: …").
-- **Nama keluaran sama** (`output_stem`, tidak peka huruf besar/kecil, misalnya `D:\A\Arsip.pst` dan `E:\Arsip.pst`): `convert_pst` menulis keduanya ke `Arsip.tgz`. Sampai keputusan D2 terjawab, baris kedua diberi error `files.sameOutputName` dan tidak dikonversi; pengguna bisa menghapus salah satu. Kolom ini hilang begitu core menyediakan nama keluaran (Usulan core C2).
+- **Nama keluaran sama** (tidak peka huruf besar/kecil, misalnya `D:\A\Arsip.pst` dan `E:\Arsip.pst`): bukan error (C2, APIN-497). Command `plan_outputs` memberi satu stem unik per PST (`Arsip`, `Arsip-2`, `Arsip-3`, …) dan stem itu dikirim ke `convert_pst` lewat `ConvertOptions::output_stem`. Daftar Files tidak menampilkan apa pun untuk ini; nama keluarannya muncul di ringkasan Options (§4.4).
 - Kolom:
   - **File**: nama file (`InspectReport.file` → nama dasar) dan folder induknya di baris kedua (teks redup).
   - **Format**: `format` → `Unicode` / `ANSI` (lencana teks, bukan warna saja).
@@ -176,8 +176,8 @@ Tiga panel: pohon 240px (tetap), daftar pesan, detail pesan. Pada 1024px: 240 / 
 - Setiap node: checkbox, panah buka/tutup (bila punya `children`), `name`, `items` (rata kanan, angka tabular).
 - Semua folder `converted == true` tercentang saat PST pertama kali dibuka. Seleksi disimpan per PST selama sesi aplikasi.
 - **Arti checkbox**: folder itu beserta semua subfolder. Mencentang/menghapus centang induk mengubah semua turunan. Induk yang sebagian turunannya tercentang tampil *mixed* (`aria-checked="mixed"`).
-- **Batasan selama C1 belum ada**: `Filter` core hanya punya `folders`/`exclude_folders` rekursif, dengan pengecualian menang. Pola "induk tercentang, anak tidak, cucu tercentang" tidak bisa diwakili. Sampai C1, saat sebuah folder dikosongkan di bawah induk yang tercentang, semua turunannya ikut kosong dan terkunci (checkbox nonaktif, tooltip `preview.tree.lockedByParent`). Setelah C1, kunci ini dihapus.
-- **Pemetaan ke `Filter`** (tanpa C1): semua tercentang → `folders = []`, `exclude_folders = []`. Selain itu: `exclude_folders` = node paling atas yang tidak tercentang; `folders` dibiarkan kosong, kecuali bila sebuah folder level atas tidak tercentang tapi turunannya tercentang: maka `folders` = node tercentang paling atas di cabang itu dan semua cabang tercentang lainnya.
+- **Tanpa kunci turunan** (C1, APIN-497): setiap folder bisa dicentang bebas, termasuk pola "induk tercentang, anak tidak, cucu tercentang". Checkbox induk tetap mengubah semua turunannya sekaligus, dan induk yang turunannya sebagian tercentang tampil *mixed*, tetapi turunan itu lalu bisa diubah satu per satu.
+- **Pemetaan ke `Filter`** per PST: semua folder `converted` tercentang → `folders = []`, `folders_exact = []`, `exclude_folders = []` (core memilih semuanya). Selain itu `folders_exact` = ID semua folder `converted` yang tercentang, tanpa `folders` dan `exclude_folders`. PST tanpa folder tercentang tidak dikirim ke batch (seleksi kosong berarti "semua" di core), dan Next di Preview nonaktif bila tidak ada folder tercentang di PST mana pun.
 - **Folder non-email** (`converted == false`, `error == null`): checkbox nonaktif tidak tercentang, nama redup, label `Not converted` di bawah nama dengan jenis dari `container_class` (`IPF.Appointment` → Calendar, `IPF.Contact` → Contacts, `IPF.Task` → Tasks, `IPF.StickyNote` → Notes, `IPF.Journal` → Journal, lainnya → `Not an email folder`). Folder ini tetap bisa dibuka untuk dilihat.
 - **Folder gagal dibuka** (`error != null`): ikon peringatan + label `Can't be read`, checkbox nonaktif. Nilai `error` tidak ditampilkan (teks core); hanya label.
 - Keyboard (pola ARIA tree, roving tabindex): ↑/↓ pindah node, → buka atau masuk ke anak, ← tutup atau naik ke induk, Home/End node pertama/terakhir, **Enter** tampilkan isi folder di daftar pesan, **Space** centang/hapus centang. Klik nama = tampilkan isi; klik checkbox = centang.
@@ -347,10 +347,10 @@ Dua kolom sama lebar (kolom kanan menggulir sendiri bila panjang).
 - Tombol teks `Clear filters` muncul bila ada filter aktif.
 
 **What will be converted** (ringkasan).
-- Satu baris per PST yang akan dikonversi: nama, `folders terpilih / folders converted`, `up to N items` (jumlah `items` folder terpilih; sama dengan `Started.total_items` nanti).
+- Satu baris per PST yang akan dikonversi: nama, nama keluaran (`options.summary.output`, `→ Arsip-2.tgz`, dari `plan_outputs`, C2), `folders terpilih / folders converted`, `up to N items` (jumlah `items` folder terpilih; sama dengan `Started.total_items` nanti).
 - Baris total.
 - Bila ada filter tanggal/subjek: `options.summary.filterNote`. Tanpa filter, catatan itu tidak ada.
-- PST yang tidak ikut: `options.summary.excluded` ("Not converted: Kalender.pst (no email), Rusak.pst (can't be read)").
+- PST yang tidak ikut: `options.summary.excluded` ("Not converted: Kalender.pst (no email), Rusak.pst (can't be read)"); PST tanpa folder tercentang ikut daftar ini dengan "no folders selected".
 - Jumlah file yang akan ditimpa, bila `overwrite` aktif: `options.summary.replacing`.
 
 **Start conversion** selalu aktif. Saat diklik:
@@ -430,11 +430,11 @@ Fokus: Choose… → Replace → radio format → From → To → Subject → Cl
 - Ringkasan: `results.summary` + path tujuan + `Open destination folder` (membuka file manager OS lewat Tauri opener).
 - **Kartu per PST** (urutan batch):
   - Berhasil (`Ok(JobReport)`), termasuk yang selesai setelah batal diminta (ditambah catatan `results.finishedBeforeCancel`): `source_name → output_name`, angka `total_written()` (Written), `total_skipped_filter()` (Skipped by filter), `total_skipped()` (Not email), `total_failed()` (Failed), `duration_ms`. Failed > 0 → `results.failedHelp`. `failures_truncated` tidak ditampilkan (log yang merinci).
-  - Disclosure `Folders (n)`: tabel `folders[]` (`path`, `items`, `written`, `skipped_filter`, `skipped_out_of_scope`, `failed`), angka tabular. `skipped_folders[]` di bawahnya sebagai `Not converted: <folder>` tanpa alasan (alasan core berupa teks Indonesia; lihat C4).
+  - Disclosure `Folders (n)`: tabel `folders[]` (`path`, `items`, `written`, `skipped_filter`, `skipped_out_of_scope`, `failed`), angka tabular. `skipped_folders[]` di bawahnya sebagai `Not converted: <folder> (<jenis>)` (`results.notConvertedFolderKind`): `kind == "non_mail"` → jenis dari `container_class` (key `preview.tree.kind.*`, sama dengan pohon), `kind == "unreadable"` → `preview.tree.unreadable`. `reason` core (teks Indonesia untuk log) tidak pernah ditampilkan (C4).
   - `Open log` membuka `<stem>.log` di aplikasi bawaan OS.
   - Gagal: `Failed: <pesan terpetakan>`, tanpa angka.
-  - Dibatalkan (`Err(Cancelled)`): `results.cancelled.item`; tidak ada angka karena core tidak mengembalikan `JobReport` (C3). Bila `overwrite` aktif dan `.tgz` lama ada: `results.cancelled.kept`.
-  - `Open log` **tidak ditampilkan** untuk PST berstatus `Cancelled` di v1. Core belum memberi bukti bahwa `<stem>.log` di folder tujuan milik job yang batal ini: log batal hanya ditulis bila belum ada `.tgz`, kegagalan menulisnya diabaikan, dan berkas yang ada bisa sisa run sebelumnya. Pengguna yang tetap ingin melihat folder tujuan memakai `Open destination folder`. Setelah C3 tersedia, tombol ditampilkan bila laporan batal menyatakan log berhasil ditulis.
+  - Dibatalkan (`Err(Cancelled(report))`, C3): `results.cancelled.item` ("tidak ada `.tgz` baru") tetap ditampilkan, ditambah angka dari laporan batal (Written, Skipped by filter, Not email, Failed). Bila `overwrite` aktif dan `.tgz` lama ada: `results.cancelled.kept`.
+  - `Open log` ditampilkan hanya bila `JobReport.log_written == true`, juga untuk PST berstatus `Cancelled`. Pada job batal nilainya `false` bila log dilewati karena ada `.tgz` lama atau penulisannya gagal.
   - Not started: `Not started`.
   - PST yang tidak ikut sejak Files (tanpa email, tidak bisa dibaca) tidak diulang di sini.
 - **Panduan import** (panel kanan, selalu terlihat; isi dari `docs/zimbra-tgz-format.md`):
@@ -477,7 +477,7 @@ Fokus: Choose… → Replace → radio format → From → To → Subject → Cl
 | Files | Tooltip total | `InspectReport.total_items` | |
 | Files | No email | turunan di atas = 0 | |
 | Files | Error buka | varian `Error` dari `inspect_pst` / `PstSession::open` | §5.3 |
-| Files | Nama keluaran bentrok | `output_stem(input)` | Dibandingkan UI |
+| Options | Nama keluaran per PST | `plan_outputs(paths)` | Stem unik (`-2`, `-3`, …), dipakai untuk cek `.tgz` yang ada, `Open log`, dan Copy command (C2) |
 | Preview | Meta PST di header | `InspectReport.format`, `size_bytes`, `total_items`, `password_protected` | |
 | Preview | Node pohon | `FolderReport.id`, `name`, `items`, `children` | |
 | Preview | Not converted + jenis | `FolderReport.converted`, `container_class` | |
@@ -500,7 +500,7 @@ Fokus: Choose… → Replace → radio format → From → To → Subject → Cl
 | Options | Format | `ConvertOptions.meta` | |
 | Options | Tanggal | `Filter.since`, `Filter.until` | Konversi tanggal lokal di UI |
 | Options | Subjek | `Filter.subjects` | |
-| Options | Seleksi folder | `Filter.folders`, `Filter.exclude_folders` | Dari Preview |
+| Options | Seleksi folder | `Filter.folders_exact` (kosong bila semua tercentang) | Dari Preview (C1) |
 | Options | Up to N items | jumlah `FolderReport.items` tercentang | = `Started.total_items` |
 | Convert | Bar PST | `Progress::Started{total_items}`, `Items{done,total}` | |
 | Convert | Folder berjalan | `Progress::Folder{path}` | Path Zimbra |
@@ -511,14 +511,16 @@ Fokus: Choose… → Replace → radio format → From → To → Subject → Cl
 | Results | Durasi | `JobReport.duration_ms` | |
 | Results | Nama keluaran | `JobReport.output_name`, `source_name` | |
 | Results | Tabel folder | `JobReport.folders[]` (`FolderStat.path`, `items`, `written`, `skipped_filter`, `skipped_out_of_scope`, `failed`) | |
-| Results | Folder tidak dikonversi | `JobReport.skipped_folders[].folder` | Alasan: C4 |
-| Results | Open log | `<stem>.log` di `out_dir` | Path dari `output_stem`; hanya untuk PST yang `Ok(JobReport)`, tidak untuk `Cancelled` |
-| Results | Batal tanpa angka | `Err(Error::Cancelled)` | C3 |
+| Results | Folder tidak dikonversi | `JobReport.skipped_folders[].folder`, `kind`, `container_class` | `reason` tidak ditampilkan (C4) |
+| Results | Open log | `<stem>.log` di `out_dir` | Hanya bila `JobReport.log_written`; juga untuk `Cancelled` (C3) |
+| Results | Angka PST yang batal | `Err(Error::Cancelled(report))` → `PstOutcome::Cancelled { report }` | C3 |
 | Results | Perintah import | Teks statis + `JobReport.output_name` | |
 
 Data yang **tidak** ditampilkan karena tidak ada di core: perkiraan jumlah setelah filter, perkiraan waktu selesai, isi lampiran, gambar inline, alasan kegagalan per item di UI (ada di log).
 
 ### 5.2 Usulan core
+
+Status: C1–C5 sudah ada di core (APIN-497) dan dipakai UI sesuai §4.2, §4.3, §4.6. Kolom "Tanpa usulan ini" tinggal catatan sejarah.
 
 | No | Usulan | Alasan | Tanpa usulan ini |
 |---|---|---|---|
@@ -548,6 +550,8 @@ Data yang **tidak** ditampilkan karena tidak ada di core: perkiraan jumlah setel
 | `Internal` | mana saja | `error.internal` | |
 | `SessionClosed` | sesi | `error.sessionClosed` | Buka ulang sekali dulu |
 | `Cancelled` | konversi | `convert.status.cancelled` | Bukan error di UI |
+
+Kode error (`UiError.code`, bukan teks) dipetakan ke key tabel di atas: `open`, `not_pst`, `pst`, `panicked`, `write`, `output_exists`, `unknown_folder`, `session_closed` ke key bernama sama; `storage_full` → `error.diskFull` (C5); `item` dan `unknown_message` → `preview.message.error`; `invalid_request`, `folder_filter_in_batch`, `internal`, kode lapisan Tauri (`batch_running`, `open_failed`, `store`), dan kode yang tidak dikenal → `error.internal`. Teks bebas core (`FolderReport.error`, `Failure.reason`, `SkippedFolder.reason`) tidak pernah dirender atau dicatat.
 
 ## 6. String i18n (EN)
 
@@ -599,7 +603,6 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `files.note.ansi.help` | Made by Outlook 97–2002. Non-Latin text in the preview message list may look garbled. The message view and the converted email are not affected. |
 | `files.note.noEmail` | No email to convert |
 | `files.note.noEmail.help` | This file has no items in email folders. It will be skipped. |
-| `files.sameOutputName` | Same output name as {other}. Remove one of them to continue. |
 | `files.duplicatePath` | Already in the list: {file} |
 | `files.preview` | Preview |
 | `files.footer.hint` | Files that can't be converted are skipped. |
@@ -616,7 +619,6 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `preview.tree.kind.journal` | Journal |
 | `preview.tree.kind.other` | Not an email folder |
 | `preview.tree.unreadable` | Can't be read |
-| `preview.tree.lockedByParent` | Check {folder} again to choose its subfolders. |
 | `preview.list.label` | Messages in {folder} |
 | `preview.list.zimbraPath` | Zimbra folder: {path} |
 | `preview.list.notConverted` | Not converted. {kind} items are not part of this version. |
@@ -664,7 +666,7 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `preview.note.embedded_too_deep` | An attached email is nested too deeply and is left out. |
 | `preview.note.attachment_by_reference` | An attachment is a link to a file outside the PST and is left out. |
 | `preview.note.other` | Other: {key} |
-| `preview.footer.hint` | Checked folders are converted with their subfolders. |
+| `preview.footer.hint` | Only checked folders are converted. Checking a folder also checks its subfolders. |
 | `preview.footer.noneSelected` | Check at least one folder to continue. |
 | `options.title` | Options |
 | `options.destination.title` | Destination |
@@ -696,6 +698,7 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `options.summary.items` | up to {items} items |
 | `options.summary.total` | Total |
 | `options.summary.filterNote` | Date and subject filters are applied during conversion, so the final count can be lower. |
+| `options.summary.output` | → {file} |
 | `options.summary.excluded` | Not converted: {files} |
 | `options.summary.replacing` | {count} existing files will be replaced. |
 | `options.start` | Start conversion |
@@ -743,6 +746,7 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `results.folders.col.folder` | Folder |
 | `results.folders.col.items` | Items |
 | `results.notConvertedFolder` | Not converted: {folder} |
+| `results.notConvertedFolderKind` | Not converted: {folder} ({kind}) |
 | `results.cancelled.item` | Cancelled. No new .tgz file was created for this file. |
 | `results.finishedBeforeCancel` | Finished before the cancel took effect. |
 | `results.cancelled.kept` | The existing {file} was not changed. |

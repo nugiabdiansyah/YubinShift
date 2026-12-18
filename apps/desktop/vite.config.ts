@@ -9,5 +9,5 @@ export default defineConfig({
   // Tauri membaca log Vite lewat terminal; port tetap karena `devUrl` di tauri.conf.json.
   clearScreen: false,
   server: { port: 5173, strictPort: true },
-  test: { environment: "node", include: ["src/**/*.test.ts"] },
+  test: { environment: "node", include: ["src/**/*.test.{ts,tsx}"] },
 });

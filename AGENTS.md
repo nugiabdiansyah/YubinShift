@@ -107,6 +107,25 @@ Aturan arsitektur:
   `src/api.ts`, bukan `invoke` langsung.
 - Data di tes desktop hanya sintetis (`tests/fixtures/synthetic.rs`, di-include lewat `#[path]`).
 
+## Aturan UI (`apps/desktop/src`, APIN-503)
+
+- Spesifikasi layar: `docs/ui/desktop-v1.md` (acuan visual: `docs/ui/mockups`, `docs/ui/screens`). Teks yang tampil selalu
+  lewat `i18next` (`src/i18n/en.ts`, key datar); tidak ada string tertanam di komponen. `src/i18n/keys.test.ts` memeriksa
+  semua key yang dipakai ada. Menghapus atau mengganti teks spesifikasi berarti mengubah tabel §6 di dokumen yang sama.
+- UI hanya memakai field terstruktur dari core (status, jenis, `code`, angka). `FolderReport.error`, `Failure.reason`, dan
+  `SkippedFolder.reason` tidak dirender dan tidak dicatat di console (`src/free-text.test.tsx`). Error ditampilkan lewat
+  `src/lib/errors.ts` (kode → key).
+- Body HTML email hanya masuk iframe lewat `buildSrcdoc` (`src/lib/sanitize.ts`): allowlist elemen dan atribut sendiri di
+  atas `DOMParser`, tanpa library sanitasi. Iframe `sandbox=""` dan `referrerpolicy="no-referrer"`. Jangan melonggarkan
+  allowlist atau CSP tanpa tes fixture §4.3.2 di `sanitize.test.ts`.
+- Seleksi folder per PST dipetakan ke `Filter` di `src/lib/folders.ts` (`buildFilter`): semua folder email tercentang →
+  seleksi kosong, selain itu `folders_exact`. PST tanpa folder tercentang tidak pernah dikirim ke batch.
+- Perintah import yang bisa disalin dibentuk `src/lib/shell.ts` (`importCommand`): nama file selalu di-quote POSIX kutip
+  tunggal; nama berkarakter kontrol diganti `file.tgz`.
+- Mock IPC (`src/mock`, `VITE_MOCK_IPC=1`) hanya untuk dev server dan screenshot, dengan data sintetis. Kode mock tidak
+  boleh diimpor dari luar `main.tsx` dan tidak boleh ada di `dist/` (periksa dengan `grep -r mockIPC dist`).
+- Jangan menaruh `<style>` atau `<script>` inline di `index.html` (nonce CSP Tauri membuat `'unsafe-inline'` diabaikan).
+
 ## Perintah
 
 Jalankan dari root repo:

@@ -220,10 +220,18 @@ Syarat APIN-494: membuka email di preview tidak boleh memicu permintaan jaringan
 - CSP di `srcdoc` tidak mengatur navigasi dokumen itu sendiri.
 - `dns-prefetch`/`preconnect` dan prefetch DNS untuk tautan tidak dijamin terkena CSP di WebView2 maupun WebKitGTK.
 
-Karena itu ada dua lapisan, keduanya wajib. Pekerjaan ini milik frontend (`apps/desktop`); core tetap mengirim `body_html` mentah.
+Karena itu ada tiga lapisan, ketiganya wajib. Pekerjaan ini milik frontend (`apps/desktop`); core tetap mengirim `body_html` mentah.
+
+**Lapisan 0: CSP aplikasi Tauri.** `app.security.csp` di `tauri.conf.json` berlaku untuk webview utama sejak aplikasi dibuka, jadi sudah aktif sebelum HTML email mana pun di-parse. Bentuk minimumnya:
+
+```
+default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src ipc: http://ipc.localhost; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'
+```
+
+Front-End mencocokkan nilai finalnya dengan kebutuhan IPC Tauri 2 di issue UI. Apa pun hasilnya, CSP ini tidak boleh memuat sumber jaringan luar.
 
 **Lapisan 1: netralkan HTML sebelum masuk `srcdoc`.**
-1. Parse dengan `new DOMParser().parseFromString(body_html, "text/html")`. Dokumen hasil `DOMParser` inert: skrip tidak jalan dan tidak ada sumber daya yang dimuat.
+1. Parse dengan `new DOMParser().parseFromString(body_html, "text/html")`. `DOMParser` dipakai karena dokumen hasilnya tidak punya browsing context dan skripnya tidak dijalankan. Larangan jaringan **tidak** bergantung pada asumsi ini: lapisan 0 sudah aktif saat parsing, dan §4.3.2 menguji jalur Preview yang sebenarnya, termasuk tahap parsing ini.
 2. Telusuri semua elemen di `body` dan `head`, dengan **allowlist**:
    - Elemen yang dibuang beserta isinya: `script`, `noscript`, `template`, `link`, `meta`, `base`, `title`, `iframe`, `frame`, `frameset`, `object`, `embed`, `applet`, `form`, `input`, `button`, `select`, `textarea`, `audio`, `video`, `source`, `track`, `picture`, `svg`, `math`, `canvas`, `portal`.
    - Elemen yang dipertahankan: `a`, `abbr`, `address`, `b`, `bdi`, `bdo`, `big`, `blockquote`, `br`, `caption`, `center`, `cite`, `code`, `col`, `colgroup`, `dd`, `del`, `dfn`, `div`, `dl`, `dt`, `em`, `font`, `h1`–`h6`, `hr`, `i`, `img`, `ins`, `kbd`, `li`, `mark`, `ol`, `p`, `pre`, `q`, `s`, `samp`, `small`, `span`, `strike`, `strong`, `style`, `sub`, `sup`, `table`, `tbody`, `td`, `tfoot`, `th`, `thead`, `tr`, `tt`, `u`, `ul`, `var`, `wbr`.
@@ -283,7 +291,7 @@ body { background: url("http://bg.example.invalid/bg.png"); }
 ```
 
 Cara uji, dijalankan Tester atau QA di build aplikasi:
-1. Jalankan aplikasi dengan log jaringan aktif: semua HTTP(S) lewat proxy pencatat (misalnya mitmproxy sebagai proxy sistem), dan tangkapan DNS di port 53 (Wireshark/tcpdump). Pada build debug, panel Network devtools WebView boleh dipakai sebagai bukti tambahan.
+1. Mulai rekam log jaringan **sebelum aplikasi dijalankan**, lalu biarkan merekam sampai pengujian selesai: semua HTTP(S) lewat proxy pencatat (misalnya mitmproxy sebagai proxy sistem), dan tangkapan DNS di port 53 (Wireshark/tcpdump). Karena perekaman sudah berjalan sebelum pesan fixture dibuka, tahap parsing `DOMParser` ikut teruji di jalur Preview yang sebenarnya. Pada build debug, panel Network devtools WebView boleh dipakai sebagai bukti tambahan, tetapi tidak menggantikan log proxy dan DNS.
 2. Buka pesan berisi fixture di Preview. Tunggu 10 detik, lebih lama dari `meta refresh`.
 3. Klik setiap tautan dan teks "Click handler". Arahkan kursor ke setiap tautan.
 
@@ -426,7 +434,7 @@ Fokus: Choose… → Replace → radio format → From → To → Subject → Cl
   - `Open log` membuka `<stem>.log` di aplikasi bawaan OS.
   - Gagal: `Failed: <pesan terpetakan>`, tanpa angka.
   - Dibatalkan (`Err(Cancelled)`): `results.cancelled.item`; tidak ada angka karena core tidak mengembalikan `JobReport` (C3). Bila `overwrite` aktif dan `.tgz` lama ada: `results.cancelled.kept`.
-  - `Open log` untuk PST yang dibatalkan hanya ditampilkan bila `<stem>.log` ada **dan** waktu ubahnya ≥ waktu mulai job PST itu. Waktu mulai dicatat Tauri tepat sebelum memanggil `convert_pst`, lalu dibulatkan ke bawah ke detik genap karena FAT/exFAT menyimpan waktu ubah dengan resolusi 2 detik. Syarat ini mencegah log dari run sebelumnya ikut terbuka. Core hanya menulis log batal bila belum ada `.tgz`, dan kegagalan menulisnya diabaikan. Jadi kalau log tidak ada atau terlalu lama, tombolnya tidak ditampilkan dan tidak ada teks pengganti.
+  - `Open log` **tidak ditampilkan** untuk PST berstatus `Cancelled` di v1. Core belum memberi bukti bahwa `<stem>.log` di folder tujuan milik job yang batal ini: log batal hanya ditulis bila belum ada `.tgz`, kegagalan menulisnya diabaikan, dan berkas yang ada bisa sisa run sebelumnya. Pengguna yang tetap ingin melihat folder tujuan memakai `Open destination folder`. Setelah C3 tersedia, tombol ditampilkan bila laporan batal menyatakan log berhasil ditulis.
   - Not started: `Not started`.
   - PST yang tidak ikut sejak Files (tanpa email, tidak bisa dibaca) tidak diulang di sini.
 - **Panduan import** (panel kanan, selalu terlihat; isi dari `docs/zimbra-tgz-format.md`):
@@ -504,7 +512,7 @@ Fokus: Choose… → Replace → radio format → From → To → Subject → Cl
 | Results | Nama keluaran | `JobReport.output_name`, `source_name` | |
 | Results | Tabel folder | `JobReport.folders[]` (`FolderStat.path`, `items`, `written`, `skipped_filter`, `skipped_out_of_scope`, `failed`) | |
 | Results | Folder tidak dikonversi | `JobReport.skipped_folders[].folder` | Alasan: C4 |
-| Results | Open log | `<stem>.log` di `out_dir` | Path dari `output_stem` |
+| Results | Open log | `<stem>.log` di `out_dir` | Path dari `output_stem`; hanya untuk PST yang `Ok(JobReport)`, tidak untuk `Cancelled` |
 | Results | Batal tanpa angka | `Err(Error::Cancelled)` | C3 |
 | Results | Perintah import | Teks statis + `JobReport.output_name` | |
 
@@ -516,7 +524,7 @@ Data yang **tidak** ditampilkan karena tidak ada di core: perkiraan jumlah setel
 |---|---|---|---|
 | C1 | `Filter` menerima seleksi folder persis, tidak rekursif (misalnya `folders_exact: Vec<u32>`), atau `select_folders` dengan semantik "hanya folder ini" | Seleksi pohon bebas (induk ya, anak tidak, cucu ya) tidak bisa diwakili oleh `folders`/`exclude_folders` rekursif yang pengecualiannya menang | UI mengunci turunan folder yang dikosongkan (§4.3) |
 | C2 | `convert_pst` menerima nama dasar keluaran (mis. membuka `convert_named` atau field `ConvertOptions.output_stem`) | Dua PST bernama sama dari folder berbeda menulis `.tgz` yang sama; `convert_folder` sudah memberi sufiks `-2`, `convert_pst` tidak | Baris kedua ditolak di Files (`files.sameOutputName`) |
-| C3 | Saat batal, kembalikan `JobReport` berstatus `cancelled` (mis. `Ok(report)` dengan `status: Cancelled`, atau `Error::Cancelled(Box<JobReport>)`) dan beri tahu apakah log batal berhasil ditulis | Results bisa menampilkan berapa item sudah diproses sebelum batal, dan `Open log` tidak perlu menebak dari waktu ubah berkas | Results hanya `results.cancelled.item`; `Open log` memakai cek waktu ubah (§4.6) |
+| C3 | Saat batal, kembalikan `JobReport` berstatus `cancelled` (mis. `Ok(report)` dengan `status: Cancelled`, atau `Error::Cancelled(Box<JobReport>)`) dan beri tahu apakah log batal berhasil ditulis | Results bisa menampilkan berapa item sudah diproses sebelum batal. Sesudah C3 tersedia, `Open log` untuk PST yang batal ditampilkan bila laporan batal menyatakan log berhasil ditulis | Results hanya `results.cancelled.item`, tanpa `Open log` untuk PST yang batal (§4.6) |
 | C4 | `SkippedFolder` dan `Failure` punya field jenis terstruktur (mis. `kind: "non_mail" \| "unreadable"`, `container_class`) selain `reason` berbahasa Indonesia | UI tidak menampilkan teks core apa adanya | Results hanya menulis "Not converted" tanpa alasan |
 | C5 | (opsional) Varian `Write` membawa jenis IO terserialisasi (`storage_full`) | Pesan disk penuh tanpa Tauri membaca `io::Error` | Tauri memeriksa `source.kind() == StorageFull` sendiri |
 

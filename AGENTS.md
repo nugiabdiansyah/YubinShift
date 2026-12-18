@@ -43,7 +43,7 @@ Aturan arsitektur:
 - `ConvertOptions::output_stem`: pengganti `output_stem(input)` untuk `<stem>.tgz`/`<stem>.log`. Ditolak `Error::InvalidRequest`
   di semua platform: kosong, `.`/`..`, `/`, `\`, karakter kontrol, `< > : " | ? *` (`:` membuat path drive-relatif
   Windows yang mengganti folder tujuan), dan nama perangkat Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`,
-  `LPT1`-`LPT9`, tidak peka huruf besar/kecil, juga bila diikuti `.`). Hanya untuk `convert_pst`; `convert_folder`
+  `LPT1`-`LPT9`, `COM¹`-`COM³`, `LPT¹`-`LPT³` (superskrip), tidak peka huruf besar/kecil, juga bila diikuti `.`). Hanya untuk `convert_pst`; `convert_folder`
   menolaknya (sufiks `-2` tetap diberikan sendiri).
 - Batal mengembalikan `Err(Error::Cancelled(Box<JobReport>))` (bukan `Ok`, supaya pemanggil yang hanya memeriksa `Ok`
   tidak menganggapnya sukses). `status = Cancelled`; `JobReport::log_written` bernilai `true` hanya bila `<stem>.log`

@@ -79,17 +79,44 @@ pub fn output_stem(input: &Path) -> String {
 }
 
 /// Nama perangkat Windows; berlaku walau diikuti ekstensi (`NUL.tgz` tetap mengarah ke perangkat).
-const WINDOWS_DEVICES: [&str; 22] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+/// `COM¹`-`COM³` dan `LPT¹`-`LPT³` (digit superskrip U+00B9, U+00B2, U+00B3) juga dicadangkan Win32.
+const WINDOWS_DEVICES: [&str; 28] = [
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+    "COM\u{b9}",
+    "COM\u{b2}",
+    "COM\u{b3}",
+    "LPT\u{b9}",
+    "LPT\u{b2}",
+    "LPT\u{b3}",
 ];
 
 /// Memeriksa `ConvertOptions::output_stem`, sama di semua platform supaya `<stem>.tgz` selalu jatuh
 /// di folder tujuan dan hasilnya sama di Linux dan Windows. Ditolak: kosong, `.`/`..`, pemisah path
 /// (`/`, `\`), karakter kontrol, karakter yang dilarang di Windows (`< > : " | ? *`; `:` membuat
 /// path drive-relatif yang mengganti folder tujuan atau alternate data stream NTFS), dan nama
-/// perangkat Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, tidak peka huruf
-/// besar/kecil) pada bagian sebelum `.` pertama.
+/// perangkat Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, `COM¹`-`COM³`, `LPT¹`-`LPT³`,
+/// tidak peka huruf besar/kecil) pada bagian sebelum `.` pertama.
 fn validate_stem(stem: &str) -> Result<()> {
     let bad_char = |c: char| c.is_control() || "/\\<>:\"|?*".contains(c);
     let device = stem
@@ -657,6 +684,10 @@ mod tests {
             "AUX.tar.gz",
             "nul .x",
             "PRN ",
+            "COM¹.x",
+            "LPT²",
+            "com³",
+            "Lpt¹.tar.gz",
         ] {
             assert!(
                 matches!(validate_stem(bad), Err(Error::InvalidRequest(_))),

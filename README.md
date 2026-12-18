@@ -71,7 +71,9 @@ Library API notes (`yubin-core`, used by the desktop UI):
 - `Filter { folders, folders_exact, exclude_folders, since, until, subjects }`: `folders_exact` selects folders without
   their subfolders (the CLI's `--only-folder`); exclusion always wins.
 - `ConvertOptions::output_stem`: optional base name for `<stem>.tgz` / `<stem>.log` instead of the PST file name
-  (single-file `convert_pst` only; empty names or names with path separators fail with `Error::InvalidRequest`).
+  (single-file `convert_pst` only). Rejected with `Error::InvalidRequest` on every platform: empty names, `.`/`..`,
+  `/`, `\`, control characters, `< > : " | ? *`, and Windows device names (`CON`, `PRN`, `AUX`, `NUL`,
+  `COM1`-`COM9`, `LPT1`-`LPT9`, case-insensitive, also when followed by `.`).
 - Cancelling returns `Err(Error::Cancelled(Box<JobReport>))`. The report has `status = Cancelled`, and
   `log_written` is `true` only when this job's `<stem>.log` was actually written (it is skipped when an older `.tgz`
   exists, e.g. with `--overwrite`).

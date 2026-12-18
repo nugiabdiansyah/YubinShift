@@ -78,18 +78,29 @@ pub fn output_stem(input: &Path) -> String {
     )
 }
 
-/// Memeriksa `ConvertOptions::output_stem`: tidak kosong, bukan `.`/`..`, tanpa pemisah path
-/// (`/`, `\\`) dan tanpa karakter kontrol, supaya `<stem>.tgz` selalu jatuh di folder tujuan.
+/// Nama perangkat Windows; berlaku walau diikuti ekstensi (`NUL.tgz` tetap mengarah ke perangkat).
+const WINDOWS_DEVICES: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// Memeriksa `ConvertOptions::output_stem`, sama di semua platform supaya `<stem>.tgz` selalu jatuh
+/// di folder tujuan dan hasilnya sama di Linux dan Windows. Ditolak: kosong, `.`/`..`, pemisah path
+/// (`/`, `\`), karakter kontrol, karakter yang dilarang di Windows (`< > : " | ? *`; `:` membuat
+/// path drive-relatif yang mengganti folder tujuan atau alternate data stream NTFS), dan nama
+/// perangkat Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, tidak peka huruf
+/// besar/kecil) pada bagian sebelum `.` pertama.
 fn validate_stem(stem: &str) -> Result<()> {
-    let bad = stem.trim().is_empty()
-        || stem == "."
-        || stem == ".."
-        || stem
-            .chars()
-            .any(|c| c == '/' || c == '\\' || c.is_control());
-    if bad {
+    let bad_char = |c: char| c.is_control() || "/\\<>:\"|?*".contains(c);
+    let device = stem
+        .split('.')
+        .next()
+        .map(str::trim_end)
+        .is_some_and(|head| WINDOWS_DEVICES.iter().any(|d| head.eq_ignore_ascii_case(d)));
+    if stem.trim().is_empty() || stem == "." || stem == ".." || stem.chars().any(bad_char) || device
+    {
         return Err(Error::InvalidRequest(
-            "output_stem tidak boleh kosong atau memuat pemisah path",
+            "output_stem tidak valid: tidak boleh kosong, memuat pemisah path, karakter terlarang, atau nama perangkat Windows",
         ));
     }
     Ok(())
@@ -609,10 +620,44 @@ mod tests {
 
     #[test]
     fn output_stem_validation() {
-        for ok in ["x", "Laporan 2026", "a.b", "日本語", "a-2"] {
+        for ok in [
+            "x",
+            "Laporan 2026",
+            "a.b",
+            "日本語",
+            "a-2",
+            "CONTOH",
+            "COM10",
+            "nulo",
+        ] {
             assert!(validate_stem(ok).is_ok(), "{ok}");
         }
-        for bad in ["", " ", ".", "..", "a/b", "a\\b", "../x", "a\nb", "a\0b"] {
+        for bad in [
+            "",
+            " ",
+            ".",
+            "..",
+            "a/b",
+            "a\\b",
+            "../x",
+            "a\nb",
+            "a\0b",
+            "C:x",
+            "a:b",
+            "a?b",
+            "a*b",
+            "a<b",
+            "a>b",
+            "a\"b",
+            "a|b",
+            "NUL",
+            "con",
+            "Com1.x",
+            "lpt9",
+            "AUX.tar.gz",
+            "nul .x",
+            "PRN ",
+        ] {
             assert!(
                 matches!(validate_stem(bad), Err(Error::InvalidRequest(_))),
                 "{bad:?}"

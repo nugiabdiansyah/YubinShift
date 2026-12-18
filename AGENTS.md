@@ -40,8 +40,10 @@ Aturan arsitektur:
   `folders` (rekursif); `exclude_folders` tetap menang atas keduanya. Tanpa `folders` dan `folders_exact`, semua folder
   terpilih. `folders` tidak boleh diubah menjadi non-rekursif (kontrak CLI `--folder`). Folder terpilih yang tidak
   menulis pesan tetap mendapat `.meta` folder, dan `Progress::Started.total_items` menghitungnya.
-- `ConvertOptions::output_stem`: pengganti `output_stem(input)` untuk `<stem>.tgz`/`<stem>.log`. Kosong, `.`/`..`, atau
-  berisi `/`, `\`, atau karakter kontrol ditolak `Error::InvalidRequest`. Hanya untuk `convert_pst`; `convert_folder`
+- `ConvertOptions::output_stem`: pengganti `output_stem(input)` untuk `<stem>.tgz`/`<stem>.log`. Ditolak `Error::InvalidRequest`
+  di semua platform: kosong, `.`/`..`, `/`, `\`, karakter kontrol, `< > : " | ? *` (`:` membuat path drive-relatif
+  Windows yang mengganti folder tujuan), dan nama perangkat Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`,
+  `LPT1`-`LPT9`, tidak peka huruf besar/kecil, juga bila diikuti `.`). Hanya untuk `convert_pst`; `convert_folder`
   menolaknya (sufiks `-2` tetap diberikan sendiri).
 - Batal mengembalikan `Err(Error::Cancelled(Box<JobReport>))` (bukan `Ok`, supaya pemanggil yang hanya memeriksa `Ok`
   tidak menganggapnya sukses). `status = Cancelled`; `JobReport::log_written` bernilai `true` hanya bila `<stem>.log`

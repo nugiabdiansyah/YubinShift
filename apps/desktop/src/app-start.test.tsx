@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // Klik ganda "Start conversion" hanya boleh menghasilkan satu `convert_start` (review Tech Lead, PR #6).
+// Selama persiapan, Back dan stepper terkunci (temuan QA APIN-506, APIN-508).
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -76,6 +77,27 @@ describe("Start conversion", () => {
     expect(calls.filter((c) => c === "convert_start")).toHaveLength(1);
     expect(calls.filter((c) => c === "plan_outputs")).toHaveLength(1);
     // Batch mock masih menjalankan timer; tunggu sampai Results supaya tidak ada event setelah teardown.
+    await until(() => enabled("Start over"), 400);
+  }, 30_000);
+
+  it("selama persiapan, Back nonaktif dan stepper tidak bisa pindah langkah", async () => {
+    await act(async () => root.render(<App />));
+    await until(() => enabled("Add PST files"));
+    act(() => button("Add PST files").click());
+    await until(() => !host.textContent?.includes("Reading folders") && enabled("Next"));
+    act(() => button("Next").click());
+    await until(() => host.textContent?.includes("Folders") === true && enabled("Next"));
+    act(() => button("Next").click());
+    await until(() => enabled("Start conversion"));
+    expect(enabled("Back")).toBe(true);
+    act(() => button("Start conversion").click());
+    const back = button("Back") as HTMLButtonElement;
+    expect(back.disabled).toBe(true);
+    expect(back.getAttribute("aria-busy")).toBe("true");
+    // Langkah selesai di stepper berubah dari tombol menjadi teks biasa.
+    expect(host.querySelectorAll("nav button")).toHaveLength(0);
+    await wait(400);
+    expect(calls.filter((c) => c === "convert_start")).toHaveLength(1);
     await until(() => enabled("Start over"), 400);
   }, 30_000);
 });

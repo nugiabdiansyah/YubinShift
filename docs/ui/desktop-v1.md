@@ -38,7 +38,7 @@ flowchart TD
     F -->|Start conversion| G[Converting: one convert_pst per PST]
     G -->|per-PST error except Write| G
     G -->|Write error| H2[Results: stopped]
-    G -->|Cancel, confirmed| H3[Results: cancelled]
+    G -->|Cancel, confirmed: wait for current convert_pst, start no more| H3[Results: cancelled]
     G -->|Window close, confirmed| Q[Cancel, wait, quit app]
     G -->|all PSTs done| H[Results: finished / finished with problems]
     H --> I[Open destination folder / Open log / Import guide]
@@ -185,7 +185,7 @@ Tiga panel: pohon 240px (tetap), daftar pesan, detail pesan. Pada 1024px: 240 / 
 
 **Daftar pesan** (`<ul role="listbox" aria-label="Messages in Inbox">`, satu opsi per pesan, `aria-selected` pada pesan yang dibuka).
 - Header panel: nama folder, `items`, `preview.list.zimbraPath` ("Zimbra folder: Inbox/Proyek 2026" dari `zimbra_path`) atau, bila `zimbra_path == null`, `preview.list.notConverted`. Di bawahnya selalu `preview.list.unfiltered`.
-- PST ANSI: banner info `preview.list.ansiNotice` di atas daftar (sekali per PST, bisa ditutup).
+- PST ANSI: banner info `preview.list.ansiNotice` di atas daftar (sekali per PST, bisa ditutup lewat tombol ikon × berlabel `common.dismiss`).
 - Baris dua tingkat: (1) titik belum dibaca + `sender` + tanggal `received`; (2) `subject` + ikon lampiran (`has_attachments`) + `size`.
   - `unread`: tebal + titik + teks tersembunyi `Unread`.
   - `subject` null → `(no subject)`; `sender` null → `(no sender)`; `received` null → `—`.
@@ -246,7 +246,7 @@ Karena itu ada dua lapisan, keduanya wajib. Pekerjaan ini milik frontend (`apps/
 
    Kedua `meta` disisipkan UI **setelah** HTML email dinetralkan, jadi email tidak bisa menimpa atau mendahuluinya.
 
-**Lapisan 2: iframe.** `<iframe sandbox="" referrerpolicy="no-referrer" srcdoc="…">`. Atribut `sandbox` kosong berarti tanpa `allow-scripts`, `allow-same-origin`, `allow-forms`, `allow-popups`, dan `allow-top-navigation`. Iframe diberi judul `title="Message body"`.
+**Lapisan 2: iframe.** `<iframe sandbox="" referrerpolicy="no-referrer" srcdoc="…">`. Atribut `sandbox` kosong berarti tanpa `allow-scripts`, `allow-same-origin`, `allow-forms`, `allow-popups`, dan `allow-top-navigation`. Iframe diberi judul `title` dari `preview.message.bodyFrame` ("Message body").
 
 **Library.** Pemilihan library sanitasi diputuskan di issue UI. Kode allowlist sendiri di atas `DOMParser` sudah cukup. Kalau memakai DOMPurify, ambil opsi lisensi **Apache-2.0** dari lisensi gandanya `MPL-2.0 OR Apache-2.0` dan catat pilihannya. MPL-2.0 tidak boleh dipakai. Konfigurasinya tetap harus memenuhi aturan 2–5 di atas, termasuk membuang `href`.
 
@@ -373,19 +373,25 @@ Fokus: Choose… → Replace → radio format → From → To → Subject → Cl
 - **Urutan**: urutan baris di Files. Untuk setiap PST: `convert_pst(input, out_dir, ConvertOptions{meta, overwrite, filter}, on_progress, cancel)`. Tauri meneruskan `Progress` ke UI sebagai event dengan indeks PST.
 - **Progress per PST**: `Started{total_items}` → bar 0; `Folder{path}` → `Folder: <path>`; `Items{done,total}` → bar dan `done of total items`; `Finished{written,failed}` → baris jadi `Done · N written · M failed`.
 - **Progress total**: (jumlah `done` PST selesai + `done` PST berjalan) / jumlah `total_items` semua PST (yang belum mulai memakai angka ringkasan Options). Waktu berlalu dihitung UI. Tidak ada perkiraan selesai.
-- Bar: `<progress>` dengan label terlihat dan `aria-valuetext` ("9,812 of 25,134 items"). Pembaruan teks yang dibacakan dibatasi: region `aria-live="polite"` hanya diumumkan saat PST berganti, bukan per item.
-- Status baris (ikon + teks): `Waiting`, `Converting`, `Done`, `Done with failures` (failed > 0), `Failed: <pesan terpetakan>`, `Cancelled`, `Not started`.
+- Bar: `<progress>` dengan label terlihat dan `aria-valuetext` dari `convert.progress.valueText` ("9,812 of 25,134 items", tanpa waktu berlalu). Nama aksesibel bar total `convert.progress.allFiles` ("All files"); bar per PST memakai nama file. Pembaruan teks yang dibacakan dibatasi: region `aria-live="polite"` hanya diumumkan saat PST berganti, bukan per item.
+- Status baris (ikon + teks): `Waiting`, `Converting`, `Done`, `Done with failures` (failed > 0), `Failed: <pesan terpetakan>`, `Cancelled`, `Not started`. Status selalu mengikuti nilai balik `convert_pst` yang sebenarnya, bukan permintaan batal (lihat **Batal**).
 - **Error per PST** (`Open`, `NotPst`, `Pst`, `OutputExists`, `Panicked`, `Internal`, `UnknownFolder`): baris `Failed`, batch lanjut ke PST berikutnya.
 - **`Write`** (termasuk disk penuh): batch berhenti (D4); PST sisanya `Not started`; langsung ke Results dengan judul `Conversion stopped`.
 - Batch selesai karena alasan apa pun → otomatis ke Results, fokus ke judulnya.
 
 **Batal.**
 - Tombol `Cancel conversion` → dialog (tata letak sama dengan `#confirm-close`): judul `Cancel the conversion?`, isi `convert.cancel.body`, tombol `Keep converting` (fokus awal, `Esc`) dan `Cancel conversion` (gaya bahaya).
-- Dikonfirmasi: `cancel` di-set; tombol footer jadi `Cancelling…` nonaktif dan footer menampilkan `convert.cancelling`. Saat `convert_pst` mengembalikan `Error::Cancelled`: PST itu `Cancelled`, sisanya `Not started`, pindah ke Results.
+- Dikonfirmasi: `cancel` di-set; tombol footer jadi `Cancelling…` nonaktif dan footer menampilkan `convert.cancelling`. Lapisan Tauri juga mencatat bahwa batal sudah diminta, lalu menunggu `convert_pst` PST yang sedang berjalan kembali.
+- **Status PST yang sedang berjalan mengikuti nilai balik `convert_pst`.** Core hanya memeriksa flag batal di antara item, jadi permintaan yang datang setelah item terakhir tidak menghentikan job:
+  - `Ok(report)` → `Done` / `Done with failures` dengan angkanya seperti biasa, ditambah catatan `results.finishedBeforeCancel`. `.tgz` dan `.log`-nya sudah terbit.
+  - `Err(Error::Cancelled)` → `Cancelled`.
+  - Error lain → `Failed: <pesan terpetakan>`, seperti biasa.
+- **Setelah batal diminta, PST berikutnya tidak dimulai.** Semua PST yang belum mulai ditandai `Not started`, lalu pindah ke Results.
+- Teks dialog tidak menjanjikan apa pun tentang file yang sedang diproses, karena hasilnya baru diketahui setelah `convert_pst` kembali.
 
 **Menutup jendela saat konversi** (keputusan Tech Lead 5). Tauri mencegat `CloseRequested`:
 - Dialog `#confirm-close`: judul `Quit while converting?`, isi `convert.quit.body`, tombol `Keep converting` (fokus awal, `Esc`) dan `Cancel and quit`.
-- Dikonfirmasi: tombol jadi `Stopping…` nonaktif, teks `convert.cancelling`; set `cancel`, tunggu `convert_pst` kembali, lalu tutup aplikasi. PST yang sedang berjalan tidak menghasilkan `.tgz` final (core menulis `.tgz.part` lalu menghapusnya); log batal ditulis bila belum ada `.tgz` lama; PST yang sudah selesai tetap ada.
+- Dikonfirmasi: tombol jadi `Stopping…` nonaktif, teks `convert.cancelling`; set `cancel`, tunggu `convert_pst` kembali, lalu tutup aplikasi. Aturan status sama dengan **Batal** di atas: PST berjalan yang kembali `Ok` tetap menghasilkan `.tgz`; PST yang kembali `Err(Cancelled)` tidak menghasilkan `.tgz` baru (core menghapus `.tgz.part`); PST yang belum mulai tidak dimulai; PST yang sudah selesai tetap ada.
 - Menutup jendela di luar konversi: tidak ada dialog.
 
 ### 4.6 Results (`#results`, `#results-stopped`)
@@ -411,21 +417,35 @@ Fokus: Choose… → Replace → radio format → From → To → Subject → Cl
 - **Judul** (`<h1>`), ikon + teks:
   - semua PST `completed` dan total failed 0 → `Conversion finished`;
   - ada PST gagal atau item gagal → `Conversion finished with problems`;
-  - dibatalkan → `Conversion cancelled`;
+  - batal diminta dan ada PST yang berstatus `Cancelled` atau `Not started` → `Conversion cancelled`, dengan ringkasan `results.summaryCancelled`. Bila batal diminta tetapi PST terakhir sempat selesai dan tidak ada yang tersisa, aturan judul biasa berlaku;
   - berhenti karena `Write` → `Conversion stopped` + banner `results.stopped.body` (disk penuh: `error.diskFull`).
 - Ringkasan: `results.summary` + path tujuan + `Open destination folder` (membuka file manager OS lewat Tauri opener).
 - **Kartu per PST** (urutan batch):
-  - Berhasil (`JobReport`): `source_name → output_name`, angka `total_written()` (Written), `total_skipped_filter()` (Skipped by filter), `total_skipped()` (Not email), `total_failed()` (Failed), `duration_ms`. Failed > 0 → `results.failedHelp`. `failures_truncated` tidak ditampilkan (log yang merinci).
+  - Berhasil (`Ok(JobReport)`), termasuk yang selesai setelah batal diminta (ditambah catatan `results.finishedBeforeCancel`): `source_name → output_name`, angka `total_written()` (Written), `total_skipped_filter()` (Skipped by filter), `total_skipped()` (Not email), `total_failed()` (Failed), `duration_ms`. Failed > 0 → `results.failedHelp`. `failures_truncated` tidak ditampilkan (log yang merinci).
   - Disclosure `Folders (n)`: tabel `folders[]` (`path`, `items`, `written`, `skipped_filter`, `skipped_out_of_scope`, `failed`), angka tabular. `skipped_folders[]` di bawahnya sebagai `Not converted: <folder>` tanpa alasan (alasan core berupa teks Indonesia; lihat C4).
   - `Open log` membuka `<stem>.log` di aplikasi bawaan OS.
   - Gagal: `Failed: <pesan terpetakan>`, tanpa angka.
-  - Dibatalkan: `results.cancelled.item`; tidak ada angka karena core mengembalikan `Err(Cancelled)` tanpa `JobReport` (C3). `Open log` hanya bila `<stem>.log` ada. Bila `overwrite` aktif dan `.tgz` lama ada: `results.cancelled.kept`.
+  - Dibatalkan (`Err(Cancelled)`): `results.cancelled.item`; tidak ada angka karena core tidak mengembalikan `JobReport` (C3). Bila `overwrite` aktif dan `.tgz` lama ada: `results.cancelled.kept`.
+  - `Open log` untuk PST yang dibatalkan hanya ditampilkan bila `<stem>.log` ada **dan** waktu ubahnya ≥ waktu mulai job PST itu. Waktu mulai dicatat Tauri tepat sebelum memanggil `convert_pst`, lalu dibulatkan ke bawah ke detik genap karena FAT/exFAT menyimpan waktu ubah dengan resolusi 2 detik. Syarat ini mencegah log dari run sebelumnya ikut terbuka. Core hanya menulis log batal bila belum ada `.tgz`, dan kegagalan menulisnya diabaikan. Jadi kalau log tidak ada atau terlalu lama, tombolnya tidak ditampilkan dan tidak ada teks pengganti.
   - Not started: `Not started`.
   - PST yang tidak ikut sejak Files (tanpa email, tidak bisa dibaca) tidak diulang di sini.
 - **Panduan import** (panel kanan, selalu terlihat; isi dari `docs/zimbra-tgz-format.md`):
   1. `results.import.step1`
   2. `results.import.step2` + blok kode
-     `zmmailbox -z -m user@example.invalid postRestURL "//?fmt=tgz&resolve=skip" "/path/Arsip-2023.tgz"` dengan tombol `Copy command` (menyalin perintah dengan nama file `.tgz` pertama yang berhasil; setelah disalin label jadi `Copied` selama 2 detik, diumumkan lewat `aria-live`).
+     `zmmailbox -z -m user@example.invalid postRestURL '//?fmt=tgz&resolve=skip' '/path/Arsip-2023.tgz'` dengan tombol `Copy command`. Teks yang ditampilkan sama persis dengan yang disalin. Setelah disalin, label tombol jadi `Copied` selama 2 detik dan diumumkan lewat `aria-live`.
+     - Akun selalu `user@example.invalid`. Folder selalu placeholder `/path/`, karena file akan dipindah ke server.
+     - Nama file = `output_name` PST pertama yang berhasil. Nama ini berasal dari nama file PST, jadi dianggap tidak tepercaya.
+     - **Quoting**: argumen path dibentuk sebagai argumen POSIX bertanda kutip tunggal: `'/path/` + nama + `'`, dengan setiap `'` di dalam nama diganti `'\''`. Tanda kutip ganda tidak dipakai di mana pun dalam perintah. Di dalam kutip tunggal, shell POSIX tidak mengekspansi `$`, backtick, `\`, `!`, atau `*`.
+     - Nama yang memuat karakter kontrol (U+0000–U+001F, U+007F) tidak disisipkan. Sebagai gantinya dipakai `'/path/file.tgz'`, supaya baris baru tidak ikut tertempel ke terminal.
+     - Contoh: nama keluaran `` Arsip $(id) `uname` O'Brien.tgz `` menjadi argumen
+       ```
+       '/path/Arsip $(id) `uname` O'\''Brien.tgz'
+       ```
+       sehingga perintah lengkapnya:
+       ```
+       zmmailbox -z -m user@example.invalid postRestURL '//?fmt=tgz&resolve=skip' '/path/Arsip $(id) `uname` O'\''Brien.tgz'
+       ```
+       Bash dan sh menerima argumen itu sebagai satu string literal `` /path/Arsip $(id) `uname` O'Brien.tgz ``, tanpa substitusi perintah.
      Teks: `results.import.step2.rest` (endpoint `POST /home/<account>/?fmt=tgz&resolve=skip`).
   3. `results.import.step3`
   - Peringatan `results.import.largeWarning` (tanpa angka; arsip besar belum diuji).
@@ -496,7 +516,7 @@ Data yang **tidak** ditampilkan karena tidak ada di core: perkiraan jumlah setel
 |---|---|---|---|
 | C1 | `Filter` menerima seleksi folder persis, tidak rekursif (misalnya `folders_exact: Vec<u32>`), atau `select_folders` dengan semantik "hanya folder ini" | Seleksi pohon bebas (induk ya, anak tidak, cucu ya) tidak bisa diwakili oleh `folders`/`exclude_folders` rekursif yang pengecualiannya menang | UI mengunci turunan folder yang dikosongkan (§4.3) |
 | C2 | `convert_pst` menerima nama dasar keluaran (mis. membuka `convert_named` atau field `ConvertOptions.output_stem`) | Dua PST bernama sama dari folder berbeda menulis `.tgz` yang sama; `convert_folder` sudah memberi sufiks `-2`, `convert_pst` tidak | Baris kedua ditolak di Files (`files.sameOutputName`) |
-| C3 | Saat batal, kembalikan `JobReport` berstatus `cancelled` (mis. `Ok(report)` dengan `status: Cancelled`, atau `Error::Cancelled(Box<JobReport>)`) | Results bisa menampilkan berapa item sudah diproses sebelum batal | Results hanya "Cancelled. Nothing was saved for this file." |
+| C3 | Saat batal, kembalikan `JobReport` berstatus `cancelled` (mis. `Ok(report)` dengan `status: Cancelled`, atau `Error::Cancelled(Box<JobReport>)`) dan beri tahu apakah log batal berhasil ditulis | Results bisa menampilkan berapa item sudah diproses sebelum batal, dan `Open log` tidak perlu menebak dari waktu ubah berkas | Results hanya `results.cancelled.item`; `Open log` memakai cek waktu ubah (§4.6) |
 | C4 | `SkippedFolder` dan `Failure` punya field jenis terstruktur (mis. `kind: "non_mail" \| "unreadable"`, `container_class`) selain `reason` berbahasa Indonesia | UI tidak menampilkan teks core apa adanya | Results hanya menulis "Not converted" tanpa alasan |
 | C5 | (opsional) Varian `Write` membawa jenis IO terserialisasi (`storage_full`) | Pesan disk penuh tanpa Tauri membaca `io::Error` | Tauri memeriksa `source.kind() == StorageFull` sendiri |
 
@@ -539,6 +559,7 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `common.remove` | Remove {file} |
 | `common.tryAgain` | Try again |
 | `common.none` | — |
+| `common.dismiss` | Dismiss |
 | `start.title` | Convert Outlook PST files for Zimbra |
 | `start.lead` | Add the PST files you want to convert. You can preview them before converting. |
 | `start.addFiles.title` | Add PST files |
@@ -616,6 +637,7 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `preview.message.unread` | Unread |
 | `preview.message.externalBlocked` | External content is blocked. Images, fonts and links from the internet are not loaded, so the sender can't tell you opened this message. |
 | `preview.message.inlineImage` | Inline image |
+| `preview.message.bodyFrame` | Message body |
 | `preview.message.noBody` | This message has no body. |
 | `preview.message.attachments` | Attachments ({count}) |
 | `preview.message.att.inline` | Inline |
@@ -673,6 +695,8 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `convert.overall` | {done} of {total} items · {elapsed} elapsed |
 | `convert.folder` | Folder: {path} |
 | `convert.items` | {done} of {total} items |
+| `convert.progress.allFiles` | All files |
+| `convert.progress.valueText` | {done} of {total} items |
 | `convert.status.waiting` | Waiting |
 | `convert.status.converting` | Converting |
 | `convert.status.done` | Done · {written} written · {failed} failed |
@@ -683,13 +707,13 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `convert.footer.hint` | Keep the app open until the conversion ends. |
 | `convert.cancel` | Cancel conversion |
 | `convert.cancel.title` | Cancel the conversion? |
-| `convert.cancel.body` | {file} is being converted now and will not be saved. Files that already finished stay in the destination folder. |
+| `convert.cancel.body` | Conversion stops after the current message. Files already finished are kept, and files that haven't started are skipped. |
 | `convert.cancel.keep` | Keep converting |
 | `convert.cancel.confirm` | Cancel conversion |
 | `convert.cancelling` | Stopping after the current message… |
 | `convert.cancellingButton` | Cancelling… |
 | `convert.quit.title` | Quit while converting? |
-| `convert.quit.body` | The conversion will be cancelled. {file} is being converted now and will not be saved. Files that already finished stay in the destination folder. |
+| `convert.quit.body` | Conversion stops after the current message, then YubinShift closes. Files already finished are kept, and files that haven't started are skipped. |
 | `convert.quit.confirm` | Cancel and quit |
 | `convert.quit.stopping` | Stopping… |
 | `results.title.finished` | Conversion finished |
@@ -698,6 +722,7 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `results.title.stopped` | Conversion stopped |
 | `results.stopped.body` | YubinShift couldn't write to the destination folder, so the remaining files were not converted. |
 | `results.summary` | {converted} converted, {failed} failed, {notStarted} not started. Saved to {folder} |
+| `results.summaryCancelled` | {converted} converted, {failed} failed, {cancelled} cancelled, {notStarted} not started. Saved to {folder} |
 | `results.openFolder` | Open destination folder |
 | `results.openLog` | Open log |
 | `results.written` | Written |
@@ -710,7 +735,8 @@ Semua teks UI lewat key ini; tidak ada string tertanam di komponen. `{x}` = para
 | `results.folders.col.folder` | Folder |
 | `results.folders.col.items` | Items |
 | `results.notConvertedFolder` | Not converted: {folder} |
-| `results.cancelled.item` | Cancelled. Nothing was saved for this file. |
+| `results.cancelled.item` | Cancelled. No new .tgz file was created for this file. |
+| `results.finishedBeforeCancel` | Finished before the cancel took effect. |
 | `results.cancelled.kept` | The existing {file} was not changed. |
 | `results.notStarted` | Not started |
 | `results.import.title` | Import into Zimbra |

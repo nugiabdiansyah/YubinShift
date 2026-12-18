@@ -601,7 +601,7 @@ pre.code{margin:6px 0;padding:8px 10px;background:var(--surface-2);border:1px so
   <div class="scrim">
     <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dq-t" aria-describedby="dq-b">
       <h2 id="dq-t">Quit while converting?</h2>
-      <p id="dq-b">The conversion will be cancelled. Kantor-lama.pst is being converted now and will not be saved. Files that already finished stay in the destination folder.</p>
+      <p id="dq-b">Conversion stops after the current message, then YubinShift closes. Files already finished are kept, and files that haven't started are skipped.</p>
       <div class="acts"><button class="btn danger">Cancel and quit</button><button class="btn primary" autofocus>Keep converting</button></div>
     </div>
   </div>
@@ -634,7 +634,7 @@ pre.code{margin:6px 0;padding:8px 10px;background:var(--surface-2);border:1px so
         <ol>
           <li>Copy the .tgz file to a computer that can reach your Zimbra server.</li>
           <li>On the Zimbra server, import it into the mailbox as the zimbra user. Replace user@example.invalid with that mailbox and the path with the file's location.
-            <pre class="code">zmmailbox -z -m user@example.invalid postRestURL "//?fmt=tgz&amp;resolve=skip" "/path/Arsip-2023.tgz"</pre>
+            <pre class="code">zmmailbox -z -m user@example.invalid postRestURL '//?fmt=tgz&amp;resolve=skip' '/path/Arsip-2023.tgz'</pre>
             <button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy command</button>
             <div class="help">The same import works over REST: POST the file to /home/&lt;account&gt;/?fmt=tgz&amp;resolve=skip.</div></li>
           <li>Zimbra doesn't report skipped messages. After the import, compare each folder's message count in Zimbra with the log.</li>
@@ -672,7 +672,7 @@ pre.code{margin:6px 0;padding:8px 10px;background:var(--surface-2);border:1px so
         <ol>
           <li>Copy the .tgz file to a computer that can reach your Zimbra server.</li>
           <li>On the Zimbra server, import it into the mailbox as the zimbra user. Replace user@example.invalid with that mailbox and the path with the file's location.
-            <pre class="code">zmmailbox -z -m user@example.invalid postRestURL "//?fmt=tgz&amp;resolve=skip" "/path/Arsip-2023.tgz"</pre>
+            <pre class="code">zmmailbox -z -m user@example.invalid postRestURL '//?fmt=tgz&amp;resolve=skip' '/path/Arsip-2023.tgz'</pre>
             <button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy command</button></li>
           <li>Zimbra doesn't report skipped messages. After the import, compare each folder's message count in Zimbra with the log.</li>
         </ol>

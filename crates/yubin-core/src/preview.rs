@@ -31,6 +31,7 @@ const MSGFLAG_HASATTACH: i32 = 0x10;
 /// pesan. Teks non-Latin di daftar PST ANSI bisa tampil rusak; `message_preview` dan `.eml`
 /// memakai rantai codepage ADR dan tidak terpengaruh. PST Unicode tidak terkena batasan ini.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MessageSummary {
     /// NID pesan; dipakai `message_preview`.
     pub id: u32,
@@ -47,6 +48,7 @@ pub struct MessageSummary {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MessagePage {
     /// Jumlah baris contents table folder (sama dengan `items` di `inspect`).
     pub total: u64,
@@ -80,6 +82,7 @@ pub(crate) fn page(offset: u64, p: ContentsPage) -> MessagePage {
 
 /// Header yang sama dengan `.eml`, sebagai teks tampilan (RFC 2047 sudah di-decode).
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PreviewHeaders {
     pub from: Option<String>,
     pub to: Option<String>,
@@ -92,6 +95,7 @@ pub struct PreviewHeaders {
 
 /// Metadata satu lampiran; data lampiran tidak pernah ada di sini.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AttachmentInfo {
     /// Nomor urut (mulai 1) di daftar lampiran pesan.
     pub index: usize,
@@ -111,6 +115,7 @@ pub struct AttachmentInfo {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MessagePreview {
     pub id: u32,
     pub class: String,

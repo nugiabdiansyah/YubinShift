@@ -7,6 +7,7 @@ use serde::Serialize;
 use std::{collections::HashMap, path::Path};
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FolderReport {
     /// NID folder: pengenal stabil untuk seleksi (`--folder`, filter) dan `list_messages`.
     pub id: u32,
@@ -24,6 +25,7 @@ pub struct FolderReport {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct InspectReport {
     pub file: String,
     pub size_bytes: u64,

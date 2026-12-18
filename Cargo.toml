@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/yubin-core", "crates/yubin-cli"]
+# Tauri punya workspace sendiri (apps/desktop/src-tauri/Cargo.toml): gate core tidak butuh WebKitGTK.
+exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -28,6 +30,8 @@ clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
 tempfile = "3"
 mail-parser = "1.0.4"
+# Hanya lewat feature `ts` di `yubin-core` (generate tipe TypeScript untuk apps/desktop).
+ts-rs = { version = "12", default-features = false, features = ["serde-compat"] }
 # Hanya di `yubin-cli`: tanggal CLI (tengah malam zona waktu lokal → UTC). Core hanya menerima epoch UTC.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 

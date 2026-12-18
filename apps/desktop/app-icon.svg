@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Ikon sementara YubinShift, dibuat sendiri untuk proyek ini. Sumber untuk `cargo tauri icon`. -->
+  <rect width="1024" height="1024" rx="224" fill="#1d3b6e"/>
+  <rect x="176" y="288" width="672" height="448" rx="56" fill="#f4f7fb"/>
+  <path d="M176 344 L512 568 L848 344" fill="none" stroke="#1d3b6e" stroke-width="44" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M560 800 H864 M800 744 L864 800 L800 856" fill="none" stroke="#f2a33a" stroke-width="52" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

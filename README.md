@@ -37,7 +37,8 @@ Built for system administrators, IT engineers, and end-users, YubinShift elimina
 ## 🧑‍💻 Development
 
 YubinShift is a Cargo workspace: `crates/yubin-core` (PST reader, preview, filters, MIME mapping, Zimbra TGZ writer) and
-`crates/yubin-cli` (the `yubinshift` command line tool). The desktop UI is not part of the repository yet.
+`crates/yubin-cli` (the `yubinshift` command line tool). The desktop app lives in `apps/desktop` (Tauri 2 + React + Vite +
+TypeScript); its `src-tauri` crate is a separate Cargo workspace (see [Desktop app](#desktop-app) below).
 
 ```sh
 cargo test --workspace
@@ -83,6 +84,28 @@ Library API notes (`yubin-core`, used by the desktop UI):
 - `Error::code()` returns a stable `snake_case` code per variant (`open`, `not_pst`, `pst`, `write`, `storage_full`
   for a full disk, `output_exists`, `no_pst_found`, `unknown_folder`, `unknown_message`, `invalid_request`,
   `folder_filter_in_batch`, `item`, `session_closed`, `panicked`, `internal`, `cancelled`).
+
+### Desktop app
+
+`apps/desktop` is a Tauri 2 app (React, Vite, TypeScript, Tailwind, pnpm 10). `apps/desktop/src-tauri` has its own
+`Cargo.toml`/`Cargo.lock` and is excluded from the root workspace, so the core gate above needs no WebKitGTK. It
+depends on `yubin-core` by path with the `ts` feature, which derives [`ts-rs`](https://crates.io/crates/ts-rs) types
+for everything sent to the UI. The generated TypeScript lives in `apps/desktop/src/bindings/` and is committed; never
+edit it by hand.
+
+```sh
+cd apps/desktop
+pnpm install --frozen-lockfile
+pnpm run typecheck && pnpm test
+pnpm run check:types                  # regenerate src/bindings and fail on any difference
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd .. && pnpm tauri build --no-bundle  # Linux needs libwebkit2gtk-4.1-dev, librsvg2-dev, patchelf
+```
+
+The window talks to Rust only through the commands listed in `apps/desktop/src/api.ts`; errors reach the UI as
+`{ code }` (the stable `Error::code()` of the core, never free text). The app makes no network requests: the CSP in
+`src-tauri/tauri.conf.json` has no external source, and the capability file grants the main window only its own
+commands, `dialog:allow-open` and event listening.
 
 Quality gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and
 `cargo test --workspace`. Design decisions live in [`docs/adr`](docs/adr/0001-pst-parser.md) and

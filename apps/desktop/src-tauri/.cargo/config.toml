@@ -1,0 +1,5 @@
+[env]
+# `u64`/`i64` ditulis `serde_json` sebagai angka JSON, jadi di TypeScript harus `number`, bukan `bigint`.
+TS_RS_LARGE_INT = "number"
+# Hasil generate tipe (lihat `bindings_are_up_to_date` di src/lib.rs); di-commit.
+TS_RS_EXPORT_DIR = { value = "../src/bindings", relative = true }

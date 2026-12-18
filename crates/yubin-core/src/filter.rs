@@ -18,6 +18,7 @@ use std::collections::HashSet;
 /// Pilihan filter dari pemanggil (UI atau CLI). Semua kosong berarti tanpa filter.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Filter {
     /// NID folder yang dipilih; subfolder ikut. Kosong berarti semua folder.
     pub folders: Vec<u32>,

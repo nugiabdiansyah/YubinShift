@@ -25,6 +25,11 @@ const MSGFLAG_HASATTACH: i32 = 0x10;
 /// `received` adalah `PR_MESSAGE_DELIVERY_TIME` baris itu dan hanya untuk tampilan. Tanggal
 /// yang dipakai filter dan `.meta` adalah `mime::meta_date_unix` (delivery → submit →
 /// creation → modification), sehingga pada pesan tanpa delivery time nilainya bisa berbeda.
+///
+/// Batasan PST ANSI: kolom teks contents table (`subject`, `sender`) di-decode sebagai
+/// Windows-1252 karena codepage pesan (`PR_MESSAGE_CODEPAGE`) hanya bisa dibaca dengan membuka
+/// pesan. Teks non-Latin di daftar PST ANSI bisa tampil rusak; `message_preview` dan `.eml`
+/// memakai rantai codepage ADR dan tidak terpengaruh. PST Unicode tidak terkena batasan ini.
 #[derive(Debug, Clone, Serialize)]
 pub struct MessageSummary {
     /// NID pesan; dipakai `message_preview`.

@@ -21,6 +21,10 @@ pub mod session;
 pub mod tgz;
 mod timefmt;
 
+#[cfg(test)]
+#[path = "../../../tests/fixtures/synthetic.rs"]
+mod synthetic;
+
 pub use convert::{ConvertOptions, Progress, convert_folder, convert_pst, find_psts, output_stem};
 pub use error::{Error, Result};
 pub use filter::Filter;

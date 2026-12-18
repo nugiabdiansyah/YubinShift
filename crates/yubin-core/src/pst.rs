@@ -55,6 +55,12 @@ pub struct StoreInfo {
     pub wastebasket_nid: Option<u32>,
 }
 
+// Titik injeksi tes: NID folder yang `folder_items`-nya dipaksa gagal (per thread tes).
+#[cfg(test)]
+thread_local! {
+    pub(crate) static FAIL_FOLDER_ITEMS: RefCell<HashSet<u32>> = RefCell::default();
+}
+
 /// Hasil `read_message`.
 pub enum ReadOutcome {
     Message(Box<MessageData>),
@@ -222,6 +228,10 @@ impl PstReader {
 
     /// NID item di contents table sebuah folder.
     pub fn folder_items(&self, folder_nid: u32) -> Result<Vec<u32>> {
+        #[cfg(test)]
+        if FAIL_FOLDER_ITEMS.with(|f| f.borrow().contains(&folder_nid)) {
+            return Err(Error::Pst("InjectedFailure".into()));
+        }
         match &self.inner {
             Inner::Unicode(s) => uni::folder_items(s, folder_nid),
             Inner::Ansi(s) => ansi::folder_items(s, folder_nid),

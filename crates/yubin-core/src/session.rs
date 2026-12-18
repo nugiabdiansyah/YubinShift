@@ -311,15 +311,11 @@ impl PstSession {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/fixtures/synthetic.rs"]
-mod synthetic;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use super::synthetic;
+    use crate::synthetic;
 
     fn assert_send_sync<T: Send + Sync>() {}
 

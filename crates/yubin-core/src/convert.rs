@@ -43,6 +43,9 @@ impl Default for ConvertOptions {
 /// Kejadian progress untuk UI/CLI.
 #[derive(Debug, Clone)]
 pub enum Progress<'a> {
+    /// `total_items` = item di folder terpilih yang akan dibaca: sebelum filter tanggal dan
+    /// subjek, dan tanpa folder yang dilewati (folder non-email, tidak bisa dibuka, atau tidak
+    /// terpilih filter folder). `Items.done` mencapai `total_items` saat job selesai.
     Started {
         source: &'a str,
         total_items: u64,
@@ -311,11 +314,17 @@ fn convert_named(
         let items = match reader.folder_items(folder.nid) {
             Ok(i) => i,
             Err(e) => {
+                // Semua item folder ini dihitung gagal (satu rincian untuk foldernya), supaya
+                // `ditulis + di luar lingkup + filter + gagal = item_count` tetap berlaku dan
+                // progress tetap mencapai `total`.
                 report.push_failure(Failure {
                     folder: folder.path.clone(),
                     item: None,
                     reason: e.to_string(),
                 });
+                stat.failed = folder.item_count;
+                done += folder.item_count;
+                on_progress(&Progress::Items { done, total });
                 report.folders.push(stat);
                 continue;
             }
@@ -444,7 +453,74 @@ fn write_message(w: &mut TgzWriter, folder: &PlannedFolder, seq: u64, p: &Prepar
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pst::FAIL_FOLDER_ITEMS;
     use std::io;
+
+    #[test]
+    fn unreadable_folder_counts_all_its_items_as_failed_and_progress_reaches_total() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let pst = dir.path().join("f.pst");
+        crate::synthetic::build(&pst).expect("fixture");
+        let inbox = crate::inspect_pst(&pst)
+            .expect("inspect")
+            .folders
+            .iter()
+            .find(|f| f.name == "Inbox")
+            .expect("inbox")
+            .id;
+        FAIL_FOLDER_ITEMS.with(|f| f.borrow_mut().insert(inbox));
+        let (mut total, mut last, mut finished) = (0, 0, None);
+        let rep = convert_pst(
+            &pst,
+            &dir.path().join("out"),
+            &ConvertOptions::default(),
+            &mut |p| match p {
+                Progress::Started { total_items, .. } => total = *total_items,
+                Progress::Items { done, .. } => last = *done,
+                Progress::Finished { written, failed } => finished = Some((*written, *failed)),
+                Progress::Folder { .. } => {}
+            },
+            &AtomicBool::new(false),
+        )
+        .expect("convert");
+        FAIL_FOLDER_ITEMS.with(|f| f.borrow_mut().clear());
+
+        let inbox_stat = rep
+            .folders
+            .iter()
+            .find(|f| f.path == "Inbox")
+            .expect("stat");
+        assert_eq!(
+            (inbox_stat.items, inbox_stat.failed, inbox_stat.written),
+            (9, 9, 0)
+        );
+        for f in &rep.folders {
+            assert_eq!(
+                f.written + f.skipped_out_of_scope + f.skipped_filter + f.failed,
+                f.items,
+                "akuntansi {}",
+                f.path
+            );
+        }
+        assert_eq!(rep.total_failed(), 9);
+        assert_eq!(
+            rep.total_written(),
+            17 - 9,
+            "subfolder Inbox dan folder lain tetap ditulis"
+        );
+        assert_eq!(rep.failures.len(), 1, "satu rincian untuk foldernya");
+        assert_eq!(rep.failures[0].item, None);
+        assert_eq!(rep.failures[0].folder, "Inbox");
+        assert!(
+            rep.failures[0].reason.contains("InjectedFailure"),
+            "{}",
+            rep.failures[0].reason
+        );
+        assert_eq!(total, 18);
+        assert_eq!(last, total, "progress mencapai total");
+        assert_eq!(finished, Some((rep.total_written(), 9)));
+        assert!(rep.render().contains("Total : "), "{}", rep.render());
+    }
 
     fn prepared() -> Prepared {
         Prepared {

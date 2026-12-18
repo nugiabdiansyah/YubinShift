@@ -52,8 +52,15 @@ pub fn received_unix(msg: &MessageData) -> Option<i64> {
         .map(filetime_to_unix)
 }
 
+/// Tanggal terima seperti yang ditulis ke `date`/`mtime` di `.meta`: `received_unix`, dengan
+/// nilai nol atau negatif menjadi 1. Dipakai juga oleh filter tanggal. `None` bila tidak ada
+/// tanggal sama sekali.
+pub fn meta_date_unix(msg: &MessageData) -> Option<i64> {
+    received_unix(msg).map(|d| if d > 0 { d } else { 1 })
+}
+
 /// Tanggal header `Date`: submit → delivery → creation (ADR), lalu modification.
-fn header_date_unix(msg: &MessageData) -> Option<i64> {
+pub(crate) fn header_date_unix(msg: &MessageData) -> Option<i64> {
     msg.submit_time
         .or(msg.delivery_time)
         .or(msg.creation_time)
@@ -106,13 +113,6 @@ fn smtp_address(
         .as_deref()
         .filter(|a| is_smtp && !a.is_empty())
         .map(str::to_string)
-}
-
-fn address(name: Option<&str>, addr: &str) -> Address<'static> {
-    Address::new_address(
-        name.filter(|n| !n.is_empty()).map(str::to_string),
-        addr.to_string(),
-    )
 }
 
 /// Encode RFC 2047 untuk nilai header mentah yang berisi non-ASCII (header transport yang
@@ -171,14 +171,6 @@ fn parse_header_block(block: &str) -> Vec<(String, String)> {
     out
 }
 
-fn mark(seen: &mut [(&str, bool)], name: &str) {
-    for (n, f) in seen.iter_mut() {
-        if n.eq_ignore_ascii_case(name) {
-            *f = true;
-        }
-    }
-}
-
 fn canonical_name(name: &str) -> String {
     if name.eq_ignore_ascii_case("date") {
         "Date".into()
@@ -189,18 +181,81 @@ fn canonical_name(name: &str) -> String {
     }
 }
 
-fn build(msg: &MessageData, seed: &str, depth: usize, out: &mut MimeOutput) -> io::Result<Vec<u8>> {
-    let mut b = MessageBuilder::new();
-    let mut seen = [
-        ("Date", false),
-        ("Message-ID", false),
-        ("Subject", false),
-        ("From", false),
-        ("Bcc", false),
-    ];
+/// Alamat satu pihak (`Nama <alamat>`), sebelum jadi header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Mailbox {
+    pub name: Option<String>,
+    pub address: String,
+}
 
+impl Mailbox {
+    fn new(name: Option<&str>, addr: &str) -> Self {
+        Self {
+            name: name.filter(|n| !n.is_empty()).map(str::to_string),
+            address: addr.to_string(),
+        }
+    }
+
+    fn to_address(&self) -> Address<'static> {
+        Address::new_address(self.name.clone(), self.address.clone())
+    }
+
+    /// Teks tampilan `Nama <alamat>`.
+    pub fn display(&self) -> String {
+        match &self.name {
+            Some(n) => format!("{n} <{}>", self.address),
+            None => self.address.clone(),
+        }
+    }
+}
+
+fn to_addresses(list: &[Mailbox]) -> Address<'static> {
+    Address::new_list(list.iter().map(Mailbox::to_address).collect())
+}
+
+/// Keputusan header satu pesan, dipakai bersama oleh `build_eml` (menulis header) dan preview
+/// (menampilkan header yang sama), supaya aturan ADR 0001 hanya ada di satu tempat.
+#[derive(Debug, Default)]
+pub(crate) struct HeaderPlan {
+    /// Header transport asli (nama, nilai) tanpa header struktur MIME. Bila ada, menggantikan
+    /// `from`/`sender`/`to`/`cc`/`in_reply_to`/`references`.
+    pub transport: Vec<(String, String)>,
+    pub from: Option<Mailbox>,
+    pub sender: Option<Mailbox>,
+    pub to: Vec<Mailbox>,
+    pub cc: Vec<Mailbox>,
+    pub in_reply_to: Option<String>,
+    pub references: Option<String>,
+    /// Kosong bila `Bcc` sudah ada di header transport.
+    pub bcc: Vec<Mailbox>,
+    /// Subjek (prefiks sudah dibuang) bila `Subject` ditulis dari properti.
+    pub subject: Option<String>,
+    /// Epoch untuk `Date` bila ditulis dari properti.
+    pub date: Option<i64>,
+    pub message_id: Option<String>,
+    pub importance: Option<i32>,
+}
+
+impl HeaderPlan {
+    fn transport_has(&self, name: &str) -> bool {
+        self.transport
+            .iter()
+            .any(|(n, _)| n.eq_ignore_ascii_case(name))
+    }
+
+    /// Nilai header transport pertama dengan nama itu.
+    pub fn transport_value(&self, name: &str) -> Option<&str> {
+        self.transport
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+pub(crate) fn plan_headers(msg: &MessageData, seed: &str, out: &mut MimeOutput) -> HeaderPlan {
+    let mut p = HeaderPlan::default();
     let from = resolve_from(msg, out);
-    let bcc_list: Vec<Address<'static>> = recipients(msg, RecipientKind::Bcc, out);
+    let bcc_list = recipients(msg, RecipientKind::Bcc, out);
 
     if let Some(block) = msg
         .transport_headers
@@ -220,50 +275,32 @@ fn build(msg: &MessageData, seed: &str, depth: usize, out: &mut MimeOutput) -> i
             ) {
                 continue;
             }
-            mark(&mut seen, &name);
-            b = b.header(canonical_name(&name), Raw::new(encode_non_ascii(&value)));
+            p.transport.push((canonical_name(&name), value));
         }
     } else {
-        if let Some(f) = from.clone() {
-            b = b.from(f);
-            mark(&mut seen, "From");
-        }
-        let sender = sender_differs(msg, &from);
-        if let Some(s) = sender {
-            b = b.sender(s);
-        }
-        for (kind, name) in [(RecipientKind::To, "To"), (RecipientKind::Cc, "Cc")] {
-            let list = recipients(msg, kind, out);
-            if !list.is_empty() {
-                b = b.header(name, Address::new_list(list));
-            }
-        }
-        if let Some(r) = msg.in_reply_to.as_deref() {
-            b = b.header("In-Reply-To", Raw::new(r.trim().to_string()));
-        }
-        if let Some(r) = msg.references.as_deref() {
-            b = b.header("References", Raw::new(r.trim().to_string()));
-        }
+        p.sender = sender_differs(msg, &from);
+        p.from = from;
+        p.to = recipients(msg, RecipientKind::To, out);
+        p.cc = recipients(msg, RecipientKind::Cc, out);
+        p.in_reply_to = msg.in_reply_to.as_deref().map(|r| r.trim().to_string());
+        p.references = msg.references.as_deref().map(|r| r.trim().to_string());
     }
-    if !seen[4].1 && !bcc_list.is_empty() {
-        b = b.header("Bcc", Address::new_list(bcc_list));
+    if !p.transport_has("Bcc") {
+        p.bcc = bcc_list;
     }
-    if !seen[2].1
-        && let Some(s) = msg.subject.as_deref()
-    {
-        b = b.subject(clean_subject(s));
+    if !p.transport_has("Subject") {
+        p.subject = msg.subject.as_deref().map(clean_subject);
     }
-    if !seen[0].1 {
-        let unix = match header_date_unix(msg) {
+    if !p.transport_has("Date") {
+        p.date = Some(match header_date_unix(msg) {
             Some(d) => d,
             None => {
                 out.notes.push("date_missing");
                 0
             }
-        };
-        b = b.date(unix);
+        });
     }
-    if !seen[1].1 {
+    if !p.transport_has("Message-ID") {
         let id = match msg
             .message_id
             .as_deref()
@@ -279,9 +316,47 @@ fn build(msg: &MessageData, seed: &str, depth: usize, out: &mut MimeOutput) -> i
                 format!("yubin-{}@yubinshift.invalid", digest_hex(basis, 40))
             }
         };
-        b = b.message_id(id);
+        p.message_id = Some(id);
     }
-    match msg.importance {
+    p.importance = msg.importance;
+    p
+}
+
+/// Menulis `HeaderPlan` ke builder dengan urutan header yang tetap (keluaran deterministik).
+fn apply_headers<'x>(mut b: MessageBuilder<'x>, p: &HeaderPlan) -> MessageBuilder<'x> {
+    for (name, value) in &p.transport {
+        b = b.header(name.clone(), Raw::new(encode_non_ascii(value)));
+    }
+    if let Some(f) = &p.from {
+        b = b.from(f.to_address());
+    }
+    if let Some(s) = &p.sender {
+        b = b.sender(s.to_address());
+    }
+    for (name, list) in [("To", &p.to), ("Cc", &p.cc)] {
+        if !list.is_empty() {
+            b = b.header(name, to_addresses(list));
+        }
+    }
+    if let Some(r) = &p.in_reply_to {
+        b = b.header("In-Reply-To", Raw::new(r.clone()));
+    }
+    if let Some(r) = &p.references {
+        b = b.header("References", Raw::new(r.clone()));
+    }
+    if !p.bcc.is_empty() {
+        b = b.header("Bcc", to_addresses(&p.bcc));
+    }
+    if let Some(s) = &p.subject {
+        b = b.subject(s.clone());
+    }
+    if let Some(d) = p.date {
+        b = b.date(d);
+    }
+    if let Some(id) = &p.message_id {
+        b = b.message_id(id.clone());
+    }
+    match p.importance {
         Some(0) => {
             b = b
                 .header("Importance", Raw::new("low"))
@@ -294,11 +369,17 @@ fn build(msg: &MessageData, seed: &str, depth: usize, out: &mut MimeOutput) -> i
         }
         _ => {}
     }
+    b
+}
+
+fn build(msg: &MessageData, seed: &str, depth: usize, out: &mut MimeOutput) -> io::Result<Vec<u8>> {
+    let plan = plan_headers(msg, seed, out);
+    let b = apply_headers(MessageBuilder::new(), &plan);
     let body = build_body(msg, seed, depth, out)?;
     b.body(body).write_to_vec()
 }
 
-fn resolve_from(msg: &MessageData, out: &mut MimeOutput) -> Option<Address<'static>> {
+fn resolve_from(msg: &MessageData, out: &mut MimeOutput) -> Option<Mailbox> {
     let name = msg.sent_rep_name.as_deref().or(msg.sender_name.as_deref());
     let addr = smtp_address(
         &msg.sent_rep_smtp,
@@ -308,16 +389,16 @@ fn resolve_from(msg: &MessageData, out: &mut MimeOutput) -> Option<Address<'stat
     .or_else(|| smtp_address(&msg.sender_smtp, &msg.sender_email, &msg.sender_addr_type));
     match (name, addr) {
         (None, None) => None,
-        (n, Some(a)) => Some(address(n, &a)),
+        (n, Some(a)) => Some(Mailbox::new(n, &a)),
         (n, None) => {
             out.notes.push("sender_no_smtp");
-            Some(address(n, PLACEHOLDER_ADDR))
+            Some(Mailbox::new(n, PLACEHOLDER_ADDR))
         }
     }
 }
 
 /// Header `Sender` hanya bila pengirim berbeda dari sent-representing.
-fn sender_differs(msg: &MessageData, from: &Option<Address<'static>>) -> Option<Address<'static>> {
+fn sender_differs(msg: &MessageData, from: &Option<Mailbox>) -> Option<Mailbox> {
     from.as_ref()?;
     let rep = smtp_address(
         &msg.sent_rep_smtp,
@@ -328,15 +409,11 @@ fn sender_differs(msg: &MessageData, from: &Option<Address<'static>>) -> Option<
     if rep.eq_ignore_ascii_case(&sender) {
         None
     } else {
-        Some(address(msg.sender_name.as_deref(), &sender))
+        Some(Mailbox::new(msg.sender_name.as_deref(), &sender))
     }
 }
 
-fn recipients(
-    msg: &MessageData,
-    kind: RecipientKind,
-    out: &mut MimeOutput,
-) -> Vec<Address<'static>> {
+fn recipients(msg: &MessageData, kind: RecipientKind, out: &mut MimeOutput) -> Vec<Mailbox> {
     let mut list = Vec::new();
     for r in msg.recipients.iter().filter(|r| r.kind == Some(kind)) {
         let addr = smtp_address(
@@ -345,11 +422,11 @@ fn recipients(
             &Some(r.addr_type.clone()),
         );
         match addr {
-            Some(a) => list.push(address(Some(&r.name), &a)),
+            Some(a) => list.push(Mailbox::new(Some(&r.name), &a)),
             None => {
                 if !r.name.is_empty() {
                     out.notes.push("recipient_no_smtp");
-                    list.push(address(Some(&r.name), PLACEHOLDER_ADDR));
+                    list.push(Mailbox::new(Some(&r.name), PLACEHOLDER_ADDR));
                 }
             }
         }
@@ -357,12 +434,13 @@ fn recipients(
     list
 }
 
-struct Html {
-    bytes: Vec<u8>,
-    charset: String,
+pub(crate) struct Html {
+    pub bytes: Vec<u8>,
+    pub charset: String,
 }
 
-fn pick_html(
+/// Pemilihan body yang sama untuk `.eml` dan preview: (HTML, teks, RTF cadangan sebagai lampiran).
+pub(crate) fn pick_html(
     msg: &MessageData,
     out: &mut MimeOutput,
 ) -> (Option<Html>, Option<String>, Option<Vec<u8>>) {
@@ -470,6 +548,56 @@ fn attachment_name(a: &Attachment, index: usize) -> String {
     }
 }
 
+/// Nama, tipe, `Content-ID`, dan status inline satu lampiran. Dipakai bersama oleh `.eml` dan
+/// preview, supaya aturan nama dan tipe (ADR 0001) tidak diduplikasi.
+pub(crate) struct AttachDescriptor<'a> {
+    pub filename: String,
+    pub content_type: String,
+    pub cid: Option<&'a str>,
+    pub inline: bool,
+}
+
+/// `html_lower`: HTML terpilih dalam huruf kecil, untuk mencari rujukan `cid:`.
+pub(crate) fn describe_attachment<'a>(
+    a: &'a Attachment,
+    index: usize,
+    embedded: bool,
+    html_lower: Option<&str>,
+) -> AttachDescriptor<'a> {
+    let name = attachment_name(a, index);
+    let content_type = if embedded {
+        "message/rfc822".to_string()
+    } else {
+        a.mime_tag
+            .as_deref()
+            .filter(|m| valid_mime(m))
+            .map_or_else(|| guess_mime(&name).to_string(), str::to_ascii_lowercase)
+    };
+    let filename = if embedded && !name.to_ascii_lowercase().ends_with(".eml") {
+        format!("{name}.eml")
+    } else {
+        name
+    };
+    let cid = a
+        .content_id
+        .as_deref()
+        .map(strip_angle)
+        .filter(|c| !c.is_empty());
+    let inline = match (cid, html_lower) {
+        (Some(c), Some(h)) => {
+            (a.hidden || a.flags & 0x4 != 0)
+                && h.contains(&format!("cid:{}", c.to_ascii_lowercase()))
+        }
+        _ => false,
+    };
+    AttachDescriptor {
+        filename,
+        content_type,
+        cid,
+        inline,
+    }
+}
+
 fn build_body<'x>(
     msg: &'x MessageData,
     seed: &str,
@@ -502,17 +630,9 @@ fn build_body<'x>(
     let mut attached: Vec<MimePart> = Vec::new();
     for (i, a) in msg.attachments.iter().enumerate() {
         let index = i + 1;
-        let name = attachment_name(a, index);
-        let (ctype, data): (String, Cow<'x, [u8]>) = match &a.data {
-            AttachData::Binary(d) => {
-                let ct = a
-                    .mime_tag
-                    .as_deref()
-                    .filter(|m| valid_mime(m))
-                    .map_or_else(|| guess_mime(&name).to_string(), str::to_ascii_lowercase);
-                // Dipinjam dari pesan: tidak ada salinan tambahan lampiran (ADR 0001, syarat 7).
-                (ct, Cow::Borrowed(d.as_slice()))
-            }
+        let data: Cow<'x, [u8]> = match &a.data {
+            // Dipinjam dari pesan: tidak ada salinan tambahan lampiran (ADR 0001, syarat 7).
+            AttachData::Binary(d) => Cow::Borrowed(d.as_slice()),
             AttachData::Message(inner) => {
                 if depth + 1 >= MAX_DEPTH {
                     out.notes.push("embedded_too_deep");
@@ -525,7 +645,7 @@ fn build_body<'x>(
                 };
                 let eml = build(inner, &inner_seed, depth + 1, &mut inner_out)?;
                 out.notes.append(&mut inner_out.notes);
-                ("message/rfc822".to_string(), Cow::Owned(eml))
+                Cow::Owned(eml)
             }
             AttachData::Missing(reason) => {
                 out.notes.push(reason);
@@ -533,24 +653,9 @@ fn build_body<'x>(
             }
         };
         let is_embedded = matches!(a.data, AttachData::Message(_));
-        let filename = if is_embedded && !name.to_ascii_lowercase().ends_with(".eml") {
-            format!("{name}.eml")
-        } else {
-            name
-        };
-        let cid = a
-            .content_id
-            .as_deref()
-            .map(strip_angle)
-            .filter(|c| !c.is_empty());
-        let is_inline = match (cid, &html_lower) {
-            (Some(c), Some(h)) => {
-                (a.hidden || a.flags & 0x4 != 0)
-                    && h.contains(&format!("cid:{}", c.to_ascii_lowercase()))
-            }
-            _ => false,
-        };
-        let part = MimePart::new(ctype, BodyPart::Binary(data));
+        let d = describe_attachment(a, index, is_embedded, html_lower.as_deref());
+        let (filename, cid, is_inline) = (d.filename, d.cid, d.inline);
+        let part = MimePart::new(d.content_type, BodyPart::Binary(data));
         match (cid, is_inline) {
             (Some(c), true) => inline.push(part.inline().cid(c.to_string())),
             (Some(c), false) => {

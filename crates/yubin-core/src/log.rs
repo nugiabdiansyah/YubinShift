@@ -16,11 +16,17 @@ pub enum JobStatus {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct FolderStat {
     pub path: String,
-    /// Item di contents table yang dicoba dibaca.
+    /// Jumlah item folder menurut contents table. Per folder berlaku
+    /// `written + skipped_out_of_scope + skipped_filter + failed = items`.
+    pub items: u64,
+    /// Item di contents table yang dicoba dibaca (0 untuk folder yang dikecualikan filter).
     pub read: u64,
     pub written: u64,
     /// Dilewati karena kelas di luar lingkup v1 (kalender, kontak, tugas, ...).
     pub skipped_out_of_scope: u64,
+    /// Dilewati karena filter: seluruh folder tidak terpilih, atau pesan di luar rentang tanggal
+    /// atau tanpa kata kunci subjek. Terpisah dari `skipped_out_of_scope`.
+    pub skipped_filter: u64,
     pub failed: u64,
     pub panics: u64,
     /// Kejadian non-fatal per jenis, misalnya `attachment_by_reference`, `sender_no_smtp`.
@@ -50,6 +56,8 @@ pub struct JobReport {
     pub format: String,
     pub password_protected: bool,
     pub meta: bool,
+    /// Ringkasan filter yang dipakai (hanya jumlah, tanpa kata kunci); `None` tanpa filter.
+    pub filter: Option<String>,
     pub status: JobStatus,
     pub duration_ms: u64,
     pub folders: Vec<FolderStat>,
@@ -87,6 +95,9 @@ impl JobReport {
     pub fn total_skipped(&self) -> u64 {
         self.folders.iter().map(|f| f.skipped_out_of_scope).sum()
     }
+    pub fn total_skipped_filter(&self) -> u64 {
+        self.folders.iter().map(|f| f.skipped_filter).sum()
+    }
 
     /// Teks log yang ditulis ke `<nama>.log`.
     pub fn render(&self) -> String {
@@ -110,6 +121,9 @@ impl JobReport {
             self.output_name,
             if self.meta { "eml + meta" } else { "eml saja" }
         );
+        if let Some(f) = &self.filter {
+            let _ = writeln!(s, "Filter   : {}", f.trim_start_matches("filter: "));
+        }
         let _ = writeln!(
             s,
             "Status   : {}",
@@ -126,13 +140,13 @@ impl JobReport {
         let _ = writeln!(s);
         let _ = writeln!(
             s,
-            "Jumlah per folder (dibaca / ditulis / dilewati di luar lingkup / gagal):"
+            "Jumlah per folder (dibaca / ditulis / dilewati di luar lingkup / dilewati filter / gagal):"
         );
         for f in &self.folders {
             let _ = writeln!(
                 s,
-                "  {} : {} / {} / {} / {}",
-                f.path, f.read, f.written, f.skipped_out_of_scope, f.failed
+                "  {} : {} / {} / {} / {} / {}",
+                f.path, f.read, f.written, f.skipped_out_of_scope, f.skipped_filter, f.failed
             );
             if f.panics > 0 {
                 let _ = writeln!(s, "    panic ditangkap: {}", f.panics);
@@ -143,10 +157,11 @@ impl JobReport {
         }
         let _ = writeln!(
             s,
-            "Total : {} / {} / {} / {}",
+            "Total : {} / {} / {} / {} / {}",
             self.total_read(),
             self.total_written(),
             self.total_skipped(),
+            self.total_skipped_filter(),
             self.total_failed()
         );
         if self.meta {
@@ -201,6 +216,7 @@ mod tests {
             format: "unicode".into(),
             password_protected: false,
             meta: true,
+            filter: None,
             status: JobStatus::Completed,
             duration_ms: 0,
             folders: Vec::new(),

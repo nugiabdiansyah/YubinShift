@@ -36,14 +36,32 @@ Built for system administrators, IT engineers, and end-users, YubinShift elimina
 
 ## 🧑‍💻 Development
 
-YubinShift is a Cargo workspace: `crates/yubin-core` (PST reader, MIME mapping, Zimbra TGZ writer) and
+YubinShift is a Cargo workspace: `crates/yubin-core` (PST reader, preview, filters, MIME mapping, Zimbra TGZ writer) and
 `crates/yubin-cli` (the `yubinshift` command line tool). The desktop UI is not part of the repository yet.
 
 ```sh
 cargo test --workspace
-cargo run -p yubin-cli -- inspect path/to/file.pst
+cargo run -p yubin-cli -- inspect path/to/file.pst [--json]        # folder tree with item counts, ids and Zimbra paths
+cargo run -p yubin-cli -- list path/to/file.pst --folder <id> [--offset N] [--limit N] [--json]
+cargo run -p yubin-cli -- show path/to/file.pst <message-id> [--json]
 cargo run -p yubin-cli -- convert path/to/file.pst --out ./out
 ```
+
+`list` and `show` print message content for local reading only; never paste their output into issues or PRs.
+
+`convert` filter flags (all optional, combined with AND):
+
+```sh
+--folder <id>            only this folder and its subfolders (repeatable; ids from `inspect --json`)
+--exclude-folder <id>    skip this folder and its subfolders (repeatable; wins over --folder)
+--since YYYY-MM-DD       received on or after local midnight of this date
+--until YYYY-MM-DD       received before local midnight of this date (the day itself is excluded)
+--subject <text>         subject contains the text, case-insensitive (repeatable; any match)
+```
+
+`--folder` and `--exclude-folder` apply to a single `.pst` file and are rejected when the input is a directory.
+Items skipped by a filter are counted separately in the job log ("dilewati filter"); the log records the number of
+subject keywords, never the keywords themselves.
 
 Quality gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and
 `cargo test --workspace`. Design decisions live in [`docs/adr`](docs/adr/0001-pst-parser.md) and

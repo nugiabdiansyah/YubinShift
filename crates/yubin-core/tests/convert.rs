@@ -509,6 +509,7 @@ fn no_meta_mode_writes_only_eml() {
         &ConvertOptions {
             meta: false,
             overwrite: false,
+            ..ConvertOptions::default()
         },
     );
     let a = read_out(&e);
@@ -543,8 +544,8 @@ fn log_has_counts_and_never_contains_mail_content() {
     let log = std::fs::read_to_string(e.out.join("fixture.log")).expect("log");
     assert_eq!(log, rep.render());
     assert!(log.contains(&format!("YubinShift {}", yubin_core::APP_VERSION)));
-    assert!(log.contains("Inbox : 9 / 9 / 0 / 0"), "{log}");
-    assert!(log.contains("Contacts : 1 / 0 / 1 / 0"), "{log}");
+    assert!(log.contains("Inbox : 9 / 9 / 0 / 0 / 0"), "{log}");
+    assert!(log.contains("Contacts : 1 / 0 / 1 / 0 / 0"), "{log}");
     assert!(log.contains("Durasi"));
     for secret in [
         "Plain text only",
@@ -647,6 +648,7 @@ fn existing_output_is_refused_unless_overwrite() {
         &ConvertOptions {
             meta: true,
             overwrite: true,
+            ..ConvertOptions::default()
         },
     );
 }
@@ -744,6 +746,7 @@ fn overwrite_failure_keeps_previous_pair() {
     let opts = ConvertOptions {
         meta: true,
         overwrite: true,
+        ..ConvertOptions::default()
     };
     let r = convert_pst(&e.pst, &e.out, &opts, &mut |_| {}, &AtomicBool::new(false));
     assert!(matches!(r, Err(Error::Write { .. })), "{r:?}");
@@ -765,6 +768,7 @@ fn cancel_with_overwrite_keeps_previous_pair() {
     let opts = ConvertOptions {
         meta: true,
         overwrite: true,
+        ..ConvertOptions::default()
     };
     let r = convert_pst(&e.pst, &e.out, &opts, &mut |_| {}, &AtomicBool::new(true));
     assert!(matches!(r, Err(Error::Cancelled)));

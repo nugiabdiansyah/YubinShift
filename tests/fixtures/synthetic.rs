@@ -135,6 +135,11 @@ pub fn build(path: &Path) -> io::Result<()> {
     CTR.with(|c| c.set(1));
     let mut w = UnicodePstWriter::create(path)?;
     w.set_store_display_name("Synthetic Fixture")?;
+    fill(&mut w)?;
+    w.close()
+}
+
+fn fill(w: &mut UnicodePstWriter) -> io::Result<()> {
     let to = to_list();
 
     // ---- Inbox ----
@@ -292,19 +297,19 @@ pub fn build(path: &Path) -> io::Result<()> {
 
     // ---- folder lain ----
     put(
-        &mut w,
+        w,
         &["Inbox", "Proyek 2026"],
         base("Di subfolder", "subfolder", 9, &to),
         &NONE,
     )?;
     put(
-        &mut w,
+        w,
         &["Sent Items"],
         base("Terkirim", "pesan terkirim", 10, &to),
         &NONE,
     )?;
     put(
-        &mut w,
+        w,
         &["Deleted Items"],
         base("Terhapus", "pesan terhapus", 11, &to),
         &NONE,
@@ -314,21 +319,21 @@ pub fn build(path: &Path) -> io::Result<()> {
     draft.delivery_time = None;
     draft.client_submit_time = None;
     draft.unsent = true;
-    put(&mut w, &["Drafts"], draft, &NONE)?;
+    put(w, &["Drafts"], draft, &NONE)?;
     put(
-        &mut w,
+        w,
         &["Arsip – 日本語"],
         base("Folder non-ASCII", "x", 13, &to),
         &NONE,
     )?;
     put(
-        &mut w,
+        w,
         &["A/B folder"],
         base("Folder bergaris miring", "x", 14, &to),
         &NONE,
     )?;
     put(
-        &mut w,
+        w,
         &[
             "Inbox",
             "Laporan tahunan 日本語 ☕ café Laporan tahunan 日本語 ☕ café Laporan tahunan 日本語 ☕ café",
@@ -337,7 +342,7 @@ pub fn build(path: &Path) -> io::Result<()> {
         &NONE,
     )?;
     put(
-        &mut w,
+        w,
         &["Parent Kosong", "Anak"],
         base("Anak dari folder kosong", "x", 16, &to),
         &NONE,
@@ -365,6 +370,68 @@ pub fn build(path: &Path) -> io::Result<()> {
     c.sender = None;
     c.properties = &cprops;
     c.named_properties = &cnamed;
-    put(&mut w, &["Contacts"], c, &NONE)?;
+    put(w, &["Contacts"], c, &NONE)?;
+    Ok(())
+}
+
+/// Hari (UTC) tengah hari `day` sejak 2024-01-01 (boleh negatif), dalam jam sejak 2024-01-01.
+/// Tengah hari supaya tanggal kalender tidak bergeser di zona waktu lokal sampai ±11 jam.
+const fn noon(day: i64) -> i64 {
+    day * 24 + 12
+}
+
+/// Pesan di folder `Laporan Harian` (nama folder atas): (hari sejak 2024-01-01, subjek).
+pub const DAILY: [(i64, &str); 8] = [
+    (-1, "Laporan 2023-12-31"),
+    (0, "Laporan 2024-01-01"),
+    (14, "Slip GAJI Januari"),
+    (30, "Laporan 2024-01-31"),
+    (31, "Laporan 2024-02-01"),
+    (45, "Rapat Straße Februari"),
+    (60, "Laporan 2024-03-01"),
+    (90, "Tanpa kata kunci"),
+];
+
+/// Jumlah pesan di folder `Paging` pada fixture yang diperluas.
+pub const PAGING_COUNT: usize = 250;
+
+/// Fixture yang diperluas: isi `build` ditambah
+/// - `Laporan Harian` (8 pesan tengah hari UTC, tersebar 2023-12-31 sampai 2024-03-30, lihat
+///   `DAILY`) dengan subfolder `Laporan Harian/Arsip` (2 pesan),
+/// - `Paging` (`PAGING_COUNT` pesan, subjek `Item 001`...) untuk uji paging.
+///
+/// Jumlah item: total `inspect` 18 + 8 + 2 + 250 = 278.
+pub fn build_extended(path: &Path) -> io::Result<()> {
+    CTR.with(|c| c.set(1));
+    let mut w = UnicodePstWriter::create(path)?;
+    w.set_store_display_name("Synthetic Fixture")?;
+    fill(&mut w)?;
+    let to = to_list();
+    for (day, subject) in DAILY {
+        put(
+            &mut w,
+            &["Laporan Harian"],
+            base(subject, "isi harian", noon(day), &to),
+            &NONE,
+        )?;
+    }
+    for (day, subject) in [(20, "Arsip A"), (21, "Arsip B")] {
+        put(
+            &mut w,
+            &["Laporan Harian", "Arsip"],
+            base(subject, "isi arsip", noon(day), &to),
+            &NONE,
+        )?;
+    }
+    let subjects: Vec<String> = (1..=PAGING_COUNT).map(|i| format!("Item {i:03}")).collect();
+    let batch: Vec<UnicodePstBatchMessage<'_>> = subjects
+        .iter()
+        .enumerate()
+        .map(|(i, subject)| UnicodePstBatchMessage {
+            message: base(subject, "isi paging", noon(i as i64 % 100), &to),
+            attachments: &NONE,
+        })
+        .collect();
+    w.append_many_in_folder_with_attachments(&["Paging"], &batch)?;
     w.close()
 }

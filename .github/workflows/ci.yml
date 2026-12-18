@@ -41,3 +41,82 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: cargo test
         run: cargo test --workspace --locked
+  desktop:
+    name: desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bundles: appimage,deb
+          - os: windows-latest
+            bundles: nsis,msi
+          - os: macos-latest
+            bundles: dmg
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      # Repo SHA-256: sama dengan job `check`.
+      - name: Checkout (SHA-256)
+        working-directory: .
+        run: |
+          git init -q --object-format=sha256 .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth=1 origin "${{ github.ref }}"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - name: Linux libraries (Tauri)
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf
+      - uses: pnpm/action-setup@v4        # versi dari "packageManager" di package.json
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm test
+      - run: pnpm run build
+      - name: Tipe TS hasil generate masih mutakhir
+        if: runner.os == 'Linux'
+        run: |
+          pnpm run gen:types
+          git diff --exit-code -- src/bindings
+      - name: src-tauri fmt
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+      - name: src-tauri clippy
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: src-tauri test
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
+      - name: "Build (PR: tanpa bundle)"
+        if: github.event_name == 'pull_request'
+        run: pnpm tauri build --no-bundle
+      - name: "Build (push ke main: dengan bundle, tanpa signing)"
+        if: github.event_name != 'pull_request'
+        run: pnpm tauri build --bundles ${{ matrix.bundles }}
+      - name: Upload bundle
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: yubinshift-${{ runner.os }}
+          path: apps/desktop/src-tauri/target/release/bundle/**
+          if-no-files-found: error

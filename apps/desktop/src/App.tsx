@@ -393,7 +393,7 @@ export default function App() {
   }
 
   return (
-    <Shell step={step} locked={step === "convert"} onStep={setStep} dialog={dialogNode}>
+    <Shell step={step} locked={step === "convert" || preparing} onStep={setStep} dialog={dialogNode}>
       {screen}
     </Shell>
   );

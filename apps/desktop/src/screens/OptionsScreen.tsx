@@ -304,7 +304,7 @@ export function OptionsScreen({ options, onOptions, rows, excluded, existing, on
         </div>
       </main>
       <Footer>
-        <button type="button" className="btn" onClick={onBack}>
+        <button type="button" className="btn" onClick={onBack} disabled={busy} aria-busy={busy}>
           {t("common.back")}
         </button>
         <button type="button" className="btn primary" onClick={start} disabled={busy} aria-busy={busy}>

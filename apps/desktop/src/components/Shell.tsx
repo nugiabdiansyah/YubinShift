@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 
 interface ShellProps {
   step: Step;
-  /** Konversi berjalan: semua langkah non-interaktif. */
+  /** Konversi berjalan atau sedang disiapkan: semua langkah non-interaktif. */
   locked: boolean;
   onStep: (s: Step) => void;
   dialog: ReactNode;

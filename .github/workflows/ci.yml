@@ -20,7 +20,17 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      # Repo ini memakai object format SHA-256; actions/checkout membuat repo SHA-1 dan gagal
+      # mengambil commit ("couldn't find remote ref"). Checkout manual lewat ref, bukan hash.
+      - name: Checkout (SHA-256)
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth=1 origin "${{ github.ref }}"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

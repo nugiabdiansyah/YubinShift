@@ -20,6 +20,8 @@ use pstsmith::{
     },
     ndb::node_id::{NodeId, NodeIdType},
 };
+#[cfg(test)]
+use std::collections::HashMap;
 use std::{
     cell::RefCell,
     collections::HashSet,
@@ -59,6 +61,23 @@ pub struct StoreInfo {
 #[cfg(test)]
 thread_local! {
     pub(crate) static FAIL_FOLDER_ITEMS: RefCell<HashSet<u32>> = RefCell::default();
+}
+
+// Titik injeksi tes: kelas kontainer yang dipaksakan per NID folder. Penulis fixture selalu
+// menulis `IPF.Note`, jadi folder non-email hanya bisa dibuat lewat sini.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static FORCE_FOLDER_CLASS: RefCell<HashMap<u32, String>> = RefCell::default();
+}
+
+#[cfg(test)]
+fn force_classes(n: &mut FolderNode, forced: &HashMap<u32, String>) {
+    if let Some(c) = forced.get(&n.nid) {
+        n.container_class = Some(c.clone());
+    }
+    for c in &mut n.children {
+        force_classes(c, forced);
+    }
 }
 
 /// Hasil `read_message`.
@@ -220,10 +239,14 @@ impl PstReader {
 
     /// Pohon folder dari akar IPM subtree (akar sendiri tidak ditulis ke arsip).
     pub fn folder_tree(&self) -> Result<FolderNode> {
-        match &self.inner {
+        #[cfg_attr(not(test), allow(unused_mut))]
+        let mut tree = match &self.inner {
             Inner::Unicode(s) => uni::folder_tree(s),
             Inner::Ansi(s) => ansi::folder_tree(s),
-        }
+        }?;
+        #[cfg(test)]
+        FORCE_FOLDER_CLASS.with(|m| force_classes(&mut tree, &m.borrow()));
+        Ok(tree)
     }
 
     /// NID item di contents table sebuah folder.

@@ -12,6 +12,7 @@ use std::{
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
 };
+use yubin_core::log::JobStatus;
 use yubin_core::{ConvertOptions, Error, convert_folder, convert_pst, inspect_pst};
 
 const LONG_FOLDER: &str =
@@ -575,9 +576,17 @@ fn cancel_removes_part_and_leaves_no_tgz() {
         &mut |_| {},
         &cancel,
     );
-    assert!(matches!(r, Err(Error::Cancelled)));
+    let Err(Error::Cancelled(report)) = r else {
+        panic!("harus Cancelled: {r:?}");
+    };
+    assert_eq!(report.status, JobStatus::Cancelled);
+    assert!(report.log_written, "tanpa .tgz lama, log batal ditulis");
+    assert_eq!(report.source_name, "fixture.pst");
+    assert_eq!(report.output_name, "fixture.tgz");
     assert!(!e.out.join("fixture.tgz").exists());
     assert!(!e.out.join("fixture.tgz.part").exists());
+    let log = std::fs::read_to_string(e.out.join("fixture.log")).expect("log");
+    assert!(log.contains("Status   : dibatalkan"), "{log}");
 }
 
 #[test]
@@ -599,8 +608,18 @@ fn cancel_midway_cleans_up_part() {
         },
         &cancel,
     );
-    assert!(matches!(r, Err(Error::Cancelled)));
+    let Err(Error::Cancelled(report)) = r else {
+        panic!("harus Cancelled: {r:?}");
+    };
     assert_eq!(seen, 5, "berhenti tepat di antara item");
+    assert_eq!(report.status, JobStatus::Cancelled);
+    assert!(report.log_written);
+    assert_eq!(
+        report.total_written(),
+        5,
+        "laporan memuat yang sudah ditulis"
+    );
+    assert_eq!(report.total_read(), 5);
     assert!(!e.out.join("fixture.tgz").exists());
     assert!(!e.out.join("fixture.tgz.part").exists());
 }
@@ -771,9 +790,81 @@ fn cancel_with_overwrite_keeps_previous_pair() {
         ..ConvertOptions::default()
     };
     let r = convert_pst(&e.pst, &e.out, &opts, &mut |_| {}, &AtomicBool::new(true));
-    assert!(matches!(r, Err(Error::Cancelled)));
+    let Err(Error::Cancelled(report)) = r else {
+        panic!("harus Cancelled: {r:?}");
+    };
+    assert_eq!(report.status, JobStatus::Cancelled);
+    assert!(
+        !report.log_written,
+        "log batal dilewati karena .tgz lama ada"
+    );
     assert_eq!(std::fs::read(e.out.join("fixture.tgz")).expect("tgz"), tgz);
     assert_eq!(std::fs::read(e.out.join("fixture.log")).expect("log"), log);
     assert!(!e.out.join("fixture.tgz.part").exists());
     assert!(!e.out.join("fixture.log.part").exists());
+}
+
+// ---- output_stem (C2) -----------------------------------------------------------------------
+
+#[test]
+fn output_stem_overrides_the_tgz_and_log_names() {
+    let e = env();
+    let opts = ConvertOptions {
+        output_stem: Some("Paket Uji 1".into()),
+        ..ConvertOptions::default()
+    };
+    let rep = convert(&e, &opts);
+    assert_eq!(rep.output_name, "Paket Uji 1.tgz");
+    assert!(e.out.join("Paket Uji 1.tgz").is_file());
+    assert!(e.out.join("Paket Uji 1.log").is_file());
+    assert!(!e.out.join("fixture.tgz").exists());
+    assert!(!e.out.join("fixture.log").exists());
+    assert_eq!(
+        read_tgz(&e.out.join("Paket Uji 1.tgz")).entries.len(),
+        {
+            let plain = env();
+            convert(&plain, &ConvertOptions::default());
+            read_out(&plain).entries.len()
+        },
+        "isi arsip tidak berubah"
+    );
+}
+
+#[test]
+fn invalid_output_stem_is_rejected_before_anything_is_written() {
+    let e = env();
+    for bad in ["", "  ", "..", "a/b", "a\\b", "../escape"] {
+        let opts = ConvertOptions {
+            output_stem: Some(bad.into()),
+            ..ConvertOptions::default()
+        };
+        let r = convert_pst(&e.pst, &e.out, &opts, &mut |_| {}, &AtomicBool::new(false));
+        assert!(
+            matches!(&r, Err(Error::InvalidRequest(_))),
+            "{bad:?}: {r:?}"
+        );
+        assert_eq!(r.expect_err("err").code(), "invalid_request");
+    }
+    assert!(!e.out.exists(), "tidak ada folder tujuan yang dibuat");
+}
+
+#[test]
+fn output_stem_is_not_allowed_in_folder_mode() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("in");
+    std::fs::create_dir_all(&src).expect("mkdir");
+    synthetic::build(&src.join("a.pst")).expect("fixture");
+    let opts = ConvertOptions {
+        output_stem: Some("x".into()),
+        ..ConvertOptions::default()
+    };
+    let r = convert_folder(
+        &src,
+        &dir.path().join("out"),
+        &opts,
+        &mut |_| {},
+        &AtomicBool::new(false),
+    );
+    assert!(matches!(r, Err(Error::InvalidRequest(_))));
+    assert!(!dir.path().join("out").exists());
 }

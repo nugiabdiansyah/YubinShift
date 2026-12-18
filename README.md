@@ -53,15 +53,34 @@ cargo run -p yubin-cli -- convert path/to/file.pst --out ./out
 
 ```sh
 --folder <id>            only this folder and its subfolders (repeatable; ids from `inspect --json`)
---exclude-folder <id>    skip this folder and its subfolders (repeatable; wins over --folder)
+--only-folder <id>       only this exact folder, subfolders NOT included (repeatable; combines with --folder)
+--exclude-folder <id>    skip this folder and its subfolders (repeatable; wins over --folder and --only-folder)
 --since YYYY-MM-DD       received on or after local midnight of this date
 --until YYYY-MM-DD       received before local midnight of this date (the day itself is excluded)
 --subject <text>         subject contains the text, case-insensitive (repeatable; any match)
 ```
 
-`--folder` and `--exclude-folder` apply to a single `.pst` file and are rejected when the input is a directory.
+`--folder`, `--only-folder` and `--exclude-folder` apply to a single `.pst` file and are rejected when the input is a
+directory. `--only-folder` lets a caller pick any pattern (parent yes, child no, grandchild yes); a selected folder whose
+messages are all filtered out is still created in the archive through its folder `.meta`.
 Items skipped by a filter are counted separately in the job log ("dilewati filter"); the log records the number of
 subject keywords, never the keywords themselves.
+
+Library API notes (`yubin-core`, used by the desktop UI):
+
+- `Filter { folders, folders_exact, exclude_folders, since, until, subjects }`: `folders_exact` selects folders without
+  their subfolders (the CLI's `--only-folder`); exclusion always wins.
+- `ConvertOptions::output_stem`: optional base name for `<stem>.tgz` / `<stem>.log` instead of the PST file name
+  (single-file `convert_pst` only; empty names or names with path separators fail with `Error::InvalidRequest`).
+- Cancelling returns `Err(Error::Cancelled(Box<JobReport>))`. The report has `status = Cancelled`, and
+  `log_written` is `true` only when this job's `<stem>.log` was actually written (it is skipped when an older `.tgz`
+  exists, e.g. with `--overwrite`).
+- `SkippedFolder` and `Failure` carry a machine-readable `kind` (`non_mail` / `unreadable`, and `read` / `build` /
+  `panic`, serialized as `snake_case`); `SkippedFolder::container_class` is set for `non_mail`. The Indonesian
+  `reason` text stays for the log.
+- `Error::code()` returns a stable `snake_case` code per variant (`open`, `not_pst`, `pst`, `write`, `storage_full`
+  for a full disk, `output_exists`, `no_pst_found`, `unknown_folder`, `unknown_message`, `invalid_request`,
+  `folder_filter_in_batch`, `item`, `session_closed`, `panicked`, `internal`, `cancelled`).
 
 Quality gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and
 `cargo test --workspace`. Design decisions live in [`docs/adr`](docs/adr/0001-pst-parser.md) and

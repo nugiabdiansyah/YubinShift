@@ -91,6 +91,10 @@ enum Command {
         /// untuk satu file .pst
         #[arg(long = "folder", value_name = "ID", value_parser = parse_id)]
         folders: Vec<u32>,
+        /// Hanya folder ini saja (ID dari `inspect --json`), subfolder TIDAK ikut; bisa diulang
+        /// dan digabung dengan --folder. Hanya untuk satu file .pst
+        #[arg(long = "only-folder", value_name = "ID", value_parser = parse_id)]
+        only_folders: Vec<u32>,
         /// Kecualikan folder ini beserta subfolder; menang atas --folder; bisa diulang. Hanya
         /// untuk satu file .pst
         #[arg(long = "exclude-folder", value_name = "ID", value_parser = parse_id)]
@@ -159,14 +163,17 @@ fn run() -> Result<ExitCode> {
             overwrite,
             quiet,
             folders,
+            only_folders,
             exclude_folders,
             since,
             until,
             subject,
         } => {
-            if input.is_dir() && (!folders.is_empty() || !exclude_folders.is_empty()) {
+            if input.is_dir()
+                && (!folders.is_empty() || !only_folders.is_empty() || !exclude_folders.is_empty())
+            {
                 bail!(
-                    "--folder dan --exclude-folder hanya berlaku untuk satu file .pst, bukan untuk folder berisi banyak .pst (ID folder berbeda di setiap PST)"
+                    "--folder, --only-folder, dan --exclude-folder hanya berlaku untuk satu file .pst, bukan untuk folder berisi banyak .pst (ID folder berbeda di setiap PST)"
                 );
             }
             if subject.iter().any(|s| s.is_empty()) {
@@ -174,6 +181,7 @@ fn run() -> Result<ExitCode> {
             }
             let filter = Filter {
                 folders,
+                folders_exact: only_folders,
                 exclude_folders,
                 since: since.map(dates::local_midnight_utc),
                 until: until.map(dates::local_midnight_utc),
@@ -423,6 +431,7 @@ fn convert(
         meta: !no_meta,
         overwrite,
         filter,
+        output_stem: None,
     };
     let mut printer = Printer {
         quiet,
@@ -444,7 +453,7 @@ fn convert(
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             match r {
                 Ok(rep) => summarize(&name, rep),
-                Err(Error::Cancelled) => cancelled = true,
+                Err(Error::Cancelled(_)) => cancelled = true,
                 Err(e) => {
                     failed_files += 1;
                     eprintln!("{name}: GAGAL: {e}");
@@ -466,7 +475,7 @@ fn convert(
             summarize(&rep.source_name, &rep);
             Ok(ExitCode::SUCCESS)
         }
-        Err(Error::Cancelled) => {
+        Err(Error::Cancelled(_)) => {
             eprintln!("dibatalkan");
             Ok(ExitCode::from(130))
         }

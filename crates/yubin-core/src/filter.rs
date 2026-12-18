@@ -21,7 +21,10 @@ use std::collections::HashSet;
 pub struct Filter {
     /// NID folder yang dipilih; subfolder ikut. Kosong berarti semua folder.
     pub folders: Vec<u32>,
-    /// NID folder yang dikecualikan (beserta subfolder); menang atas `folders`.
+    /// NID folder yang dipilih persis: hanya folder itu sendiri, subfolder tidak ikut. Digabung
+    /// (union) dengan `folders`; untuk pola bebas dari UI (induk ya, anak tidak, cucu ya).
+    pub folders_exact: Vec<u32>,
+    /// NID folder yang dikecualikan (beserta subfolder); menang atas `folders` dan `folders_exact`.
     pub exclude_folders: Vec<u32>,
     /// Batas bawah tanggal terima (inklusif), epoch UTC detik.
     pub since: Option<i64>,
@@ -48,8 +51,14 @@ impl Filter {
         self.since.is_some() || self.until.is_some() || self.subjects.iter().any(|s| !s.is_empty())
     }
 
+    fn has_folder_selection(&self) -> bool {
+        !self.folders.is_empty()
+            || !self.folders_exact.is_empty()
+            || !self.exclude_folders.is_empty()
+    }
+
     pub fn is_active(&self) -> bool {
-        !self.folders.is_empty() || !self.exclude_folders.is_empty() || self.has_message_filter()
+        self.has_folder_selection() || self.has_message_filter()
     }
 
     /// Ringkasan untuk log, tanpa isi kata kunci.
@@ -58,8 +67,11 @@ impl Filter {
             return None;
         }
         let mut parts = Vec::new();
-        if !self.folders.is_empty() || !self.exclude_folders.is_empty() {
+        if self.has_folder_selection() {
             parts.push(format!("folder dipilih {}", self.folders.len()));
+            if !self.folders_exact.is_empty() {
+                parts.push(format!("dipilih persis {}", self.folders_exact.len()));
+            }
             parts.push(format!("dikecualikan {}", self.exclude_folders.len()));
         }
         if self.since.is_some() || self.until.is_some() {
@@ -79,13 +91,23 @@ impl Filter {
         let mut known = HashSet::new();
         collect_ids(tree, &mut known);
         known.remove(&tree.nid);
-        for id in self.folders.iter().chain(&self.exclude_folders) {
+        for id in self
+            .folders
+            .iter()
+            .chain(&self.folders_exact)
+            .chain(&self.exclude_folders)
+        {
             if !known.contains(id) {
                 return Err(Error::UnknownFolder(*id));
             }
         }
         Ok(Compiled {
-            selected: select_folders(plan, &self.folders, &self.exclude_folders),
+            selected: select_folders(
+                plan,
+                &self.folders,
+                &self.folders_exact,
+                &self.exclude_folders,
+            ),
             since: self.since,
             until: self.until,
             subjects: self
@@ -105,13 +127,20 @@ fn collect_ids(n: &FolderNode, out: &mut HashSet<u32>) {
     }
 }
 
-/// Folder terpilih = (turunan dari `include`, atau semua bila `include` kosong) dikurangi
-/// turunan dari `exclude`. "Turunan" mencakup folder itu sendiri. `plan` berurutan pre-order,
-/// jadi leluhur sebuah folder adalah entri sebelumnya yang `depth`-nya lebih kecil.
-pub fn select_folders(plan: &[PlannedFolder], include: &[u32], exclude: &[u32]) -> Vec<bool> {
+/// Folder terpilih = (turunan dari `include` ∪ folder di `exact` itu sendiri, atau semua bila
+/// keduanya kosong) dikurangi turunan dari `exclude`. "Turunan" mencakup folder itu sendiri.
+/// `plan` berurutan pre-order, jadi leluhur sebuah folder adalah entri sebelumnya yang
+/// `depth`-nya lebih kecil.
+pub fn select_folders(
+    plan: &[PlannedFolder],
+    include: &[u32],
+    exact: &[u32],
+    exclude: &[u32],
+) -> Vec<bool> {
     // (depth, dalam include, dalam exclude) untuk rantai leluhur terbuka.
     let mut stack: Vec<(usize, bool, bool)> = Vec::new();
     let mut out = Vec::with_capacity(plan.len());
+    let all = include.is_empty() && exact.is_empty();
     for f in plan {
         while stack.last().is_some_and(|(d, _, _)| *d >= f.depth) {
             stack.pop();
@@ -120,7 +149,8 @@ pub fn select_folders(plan: &[PlannedFolder], include: &[u32], exclude: &[u32]) 
         let inc = inc_up || include.contains(&f.nid);
         let exc = exc_up || exclude.contains(&f.nid);
         stack.push((f.depth, inc, exc));
-        out.push((include.is_empty() || inc) && !exc);
+        let chosen = inc || exact.contains(&f.nid);
+        out.push((all || chosen) && !exc);
     }
     out
 }
@@ -199,9 +229,13 @@ mod tests {
     }
 
     fn selected_paths(include: &[u32], exclude: &[u32]) -> Vec<String> {
+        selected_with_exact(include, &[], exclude)
+    }
+
+    fn selected_with_exact(include: &[u32], exact: &[u32], exclude: &[u32]) -> Vec<String> {
         let t = tree();
         let p = plan(&t, None);
-        let sel = select_folders(&p, include, exclude);
+        let sel = select_folders(&p, include, exact, exclude);
         p.iter()
             .zip(sel)
             .filter(|(_, s)| *s)
@@ -253,6 +287,55 @@ mod tests {
             ["Sent"],
             "tanpa pilihan: semua kecuali yang dikecualikan"
         );
+    }
+
+    #[test]
+    fn exact_selection_is_not_recursive() {
+        // Induk ya (1), anak tidak (2), cucu ya (3): pola bebas dari UI.
+        assert_eq!(
+            selected_with_exact(&[], &[1, 3], &[]),
+            ["Inbox", "Inbox/A/A1"]
+        );
+        // Satu folder persis: subfoldernya tidak ikut.
+        assert_eq!(selected_with_exact(&[], &[2], &[]), ["Inbox/A"]);
+        // Daftar persis saja tidak berarti "semua".
+        assert_eq!(selected_with_exact(&[], &[5], &[]), ["Sent"]);
+    }
+
+    #[test]
+    fn exact_selection_unions_with_recursive_selection() {
+        assert_eq!(
+            selected_with_exact(&[2], &[5, 7], &[]),
+            ["Inbox/A", "Inbox/A/A1", "Sent", "Lain/L1"]
+        );
+        // Persis di dalam pohon yang sudah dipilih rekursif: tidak menggandakan.
+        assert_eq!(
+            selected_with_exact(&[1], &[2], &[]),
+            ["Inbox", "Inbox/A", "Inbox/A/A1", "Inbox/B"]
+        );
+    }
+
+    #[test]
+    fn exclusion_wins_over_exact_selection() {
+        // Pengecualian menutup folder dan turunannya, walau dipilih persis.
+        assert_eq!(selected_with_exact(&[], &[1, 3, 5], &[1]), ["Sent"]);
+        assert_eq!(selected_with_exact(&[], &[2], &[2]), Vec::<String>::new());
+        assert_eq!(
+            selected_with_exact(&[1], &[5], &[2]),
+            ["Inbox", "Inbox/B", "Sent"]
+        );
+    }
+
+    #[test]
+    fn unknown_exact_ids_are_rejected_and_count_as_active() {
+        let t = tree();
+        let p = plan(&t, None);
+        let f = Filter {
+            folders_exact: vec![1, 99],
+            ..Filter::default()
+        };
+        assert!(f.is_active());
+        assert!(matches!(f.compile(&t, &p), Err(Error::UnknownFolder(99))));
     }
 
     #[test]
@@ -381,6 +464,7 @@ mod tests {
         assert_eq!(Filter::default().summary(), None);
         let f = Filter {
             folders: vec![1, 2],
+            folders_exact: Vec::new(),
             exclude_folders: vec![3],
             since: Some(1_704_067_200),
             until: Some(1_735_689_600),
@@ -392,5 +476,13 @@ mod tests {
             "filter: folder dipilih 2, dikecualikan 1, tanggal 2024-01-01T00:00:00Z..2025-01-01T00:00:00Z, subjek 3 kata kunci"
         );
         assert!(!s.contains("rahasia") && !s.contains("gaji"));
+        let e = Filter {
+            folders_exact: vec![4, 5, 6],
+            ..Filter::default()
+        };
+        assert_eq!(
+            e.summary().as_deref(),
+            Some("filter: folder dipilih 0, dipilih persis 3, dikecualikan 0")
+        );
     }
 }

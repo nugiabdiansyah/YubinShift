@@ -194,9 +194,26 @@ export default function App() {
     return e.status === "ready" ? [{ path: e.path, reason: "noEmail" }] : [];
   });
 
+  // Penjaga klik ganda: persiapan (`plan_outputs`, `check_existing`) berjalan sebelum pindah ke Convert.
+  // Ref (bukan state) supaya klik kedua dalam frame yang sama sudah melihat nilainya.
+  const starting = useRef(false);
+  const [preparing, setPreparing] = useState(false);
+
   const startConversion = async () => {
     const outDir = options.outDir;
-    if (!outDir || jobFiles.length === 0) return;
+    if (!outDir || jobFiles.length === 0 || starting.current) return;
+    starting.current = true;
+    setPreparing(true);
+    try {
+      await prepareAndStart(outDir);
+    } catch {
+      // Gagal sebelum batch dibuat: lepas penjaga supaya tombol Start bisa dicoba lagi.
+      starting.current = false;
+      setPreparing(false);
+    }
+  };
+
+  const prepareAndStart = async (outDir: string) => {
     let planned: string[];
     try {
       planned = await api.planOutputs(jobFiles.map((f) => f.path));
@@ -228,12 +245,14 @@ export default function App() {
     setBatch({ runs, startedAt, endedAt: null, outcome: null, cancelRequested: false, quitting: false, outDir, overwrite: options.overwrite, existing: existingNow });
     setNow(startedAt);
     setStep("convert");
+    setPreparing(false);
     api.setLastOutDir(outDir).catch(() => undefined);
     const onEvent = (ev: ConvertEvent) => setBatch((b) => (b ? reduceConvertEvent(b, ev, Date.now()) : b));
     try {
       await api.convertStart(jobs, outDir, options.meta, options.overwrite, onEvent);
     } catch (e) {
       // Batch tidak jalan sama sekali: tampil sebagai berhenti, tanpa angka.
+      starting.current = false;
       setBatch((b) => b && reduceConvertEvent(b, { type: "batch_end", result: { outcome: "stopped", code: codeOf(e) } }, Date.now()));
     }
   };
@@ -270,6 +289,7 @@ export default function App() {
   };
 
   const startOver = () => {
+    starting.current = false;
     setEntries([]);
     setSelection(new Map());
     setPreviewPath(null);
@@ -360,6 +380,7 @@ export default function App() {
         excluded={excluded}
         existing={existing}
         onBack={() => setStep("preview")}
+        busy={preparing}
         onStart={() => void startConversion()}
       />
     );

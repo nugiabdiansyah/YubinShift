@@ -30,10 +30,11 @@ interface Props {
   existing: readonly string[];
   onBack: () => void;
   onStart: () => void;
+  busy: boolean;
 }
 
 /** Options (§4.4): tujuan, format, filter, dan ringkasan. */
-export function OptionsScreen({ options, onOptions, rows, excluded, existing, onBack, onStart }: Props) {
+export function OptionsScreen({ options, onOptions, rows, excluded, existing, onBack, onStart, busy }: Props) {
   const { t, i18n } = useTranslation();
   const loc = i18n.language;
   const h1 = useHeadingFocus();
@@ -306,7 +307,7 @@ export function OptionsScreen({ options, onOptions, rows, excluded, existing, on
         <button type="button" className="btn" onClick={onBack}>
           {t("common.back")}
         </button>
-        <button type="button" className="btn primary" onClick={start}>
+        <button type="button" className="btn primary" onClick={start} disabled={busy} aria-busy={busy}>
           {t("options.start")}
         </button>
       </Footer>

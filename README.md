@@ -107,6 +107,19 @@ The window talks to Rust only through the commands listed in `apps/desktop/src/a
 `src-tauri/tauri.conf.json` has no external source, and the capability file grants the main window only its own
 commands, `dialog:allow-open` and event listening.
 
+The UI follows [`docs/ui/desktop-v1.md`](docs/ui/desktop-v1.md): five steps (Files, Preview, Options, Convert, Results),
+English text through `i18next` (`src/i18n/en.ts`), light and dark theme from the system, and no network access. Message
+bodies are shown in a sandboxed iframe after `src/lib/sanitize.ts` removes every remote resource and link target.
+
+To work on the UI without Tauri or a PST file, run the dev server with the mock IPC (synthetic data only; it is not part of
+the production bundle):
+
+```sh
+cd apps/desktop
+VITE_MOCK_IPC=1 pnpm exec vite --host 0.0.0.0 --port 5173 --strictPort
+# optional scenarios: ?mock=reading,nopst,unreadable,samename,slow,nodest,diskfull,cancel   and   ?theme=dark
+```
+
 Quality gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and
 `cargo test --workspace`. Design decisions live in [`docs/adr`](docs/adr/0001-pst-parser.md) and
 [`docs/zimbra-tgz-format.md`](docs/zimbra-tgz-format.md); contributor and agent guidelines are in

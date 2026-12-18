@@ -199,4 +199,11 @@ describe("penetral HTML, penyamaran", () => {
     const svg = decodePlaceholder(parse(body).querySelector("img")?.getAttribute("src") ?? "");
     expect(svg).not.toContain("<script");
   });
+
+  it("atribut span pada colgroup dan col tetap ada (§4.3.1 butir 3)", () => {
+    const { body } = neutralizeHtml(`<table><colgroup span="2"></colgroup><colgroup><col span="3"></colgroup><tr><td>x</td></tr></table>`, LABEL);
+    const doc = parse(body);
+    expect(doc.querySelector("colgroup")?.getAttribute("span")).toBe("2");
+    expect(doc.querySelector("col")?.getAttribute("span")).toBe("3");
+  });
 });

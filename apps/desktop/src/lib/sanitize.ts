@@ -24,7 +24,7 @@ const KEEP = new Set(
 export const ALLOWED_ATTRIBUTES: ReadonlySet<string> = new Set(
   (
     "align alt bgcolor border cellpadding cellspacing class color colspan dir face height lang rowspan size " +
-    "style title valign width"
+    "span style title valign width"
   ).split(" "),
 );
 

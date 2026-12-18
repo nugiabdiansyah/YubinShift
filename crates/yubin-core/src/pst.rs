@@ -7,6 +7,7 @@
 //! - Pemanggil membungkus `read_message` dengan `catch_unwind` (syarat 3).
 
 use crate::error::{Error, Result, io_error_kind};
+use crate::filter::FilterReason;
 use crate::model::{AttachData, Attachment, FileTime, MessageData, Recipient, RecipientKind};
 use pstsmith::{
     AnsiPstFile, UnicodePstFile,
@@ -17,9 +18,10 @@ use pstsmith::{
         message::{AnsiMessage, Message, UnicodeMessage},
         store::{AnsiStore, Store, UnicodeStore},
     },
-    ndb::node_id::NodeId,
+    ndb::node_id::{NodeId, NodeIdType},
 };
 use std::{
+    cell::RefCell,
     collections::HashSet,
     fs::File,
     io::{self, BufReader, Read},
@@ -58,6 +60,80 @@ pub enum ReadOutcome {
     Message(Box<MessageData>),
     /// Kelas item di luar lingkup (kalender, kontak, tugas, dan sebagainya).
     OutOfScope(String),
+    /// Dibuang filter tanggal/subjek setelah properti dibaca; lampiran tidak dibaca.
+    Filtered(FilterReason),
+}
+
+/// Satu baris contents table folder: hanya kolom yang sudah ada di tabel, tanpa membuka pesan.
+/// Nilai untuk tampilan daftar; `delivery_time` bukan sumber tanggal filter (lihat `filter.rs`).
+#[derive(Debug, Clone, Default)]
+pub struct ContentsRow {
+    pub nid: u32,
+    /// `PR_MESSAGE_CLASS` (0x001A).
+    pub class: String,
+    /// `PR_SUBJECT` (0x0037), masih dengan penanda prefiks.
+    pub subject: Option<String>,
+    /// `PR_SENT_REPRESENTING_NAME` (0x0042).
+    pub sender: Option<String>,
+    /// `PR_MESSAGE_DELIVERY_TIME` (0x0E06).
+    pub delivery_time: Option<FileTime>,
+    /// `PR_MESSAGE_FLAGS` (0x0E07).
+    pub flags: i32,
+    /// `PR_MESSAGE_SIZE` (0x0E08).
+    pub size: Option<u64>,
+}
+
+/// Satu halaman baris contents table.
+#[derive(Debug, Clone, Default)]
+pub struct ContentsPage {
+    pub total: u64,
+    pub rows: Vec<ContentsRow>,
+    /// ID kolom yang diharapkan tetapi tidak ada di contents table folder ini (nilainya `None`
+    /// atau bawaan di setiap baris).
+    pub missing_columns: Vec<u16>,
+}
+
+/// Lampiran untuk preview: metadata saja. Data lampiran tidak disalin (`.to_vec()`); pstsmith
+/// sendiri memuat data lampiran saat attachment dibuka, dan itu dilepas begitu lampiran
+/// berikutnya dibaca.
+#[derive(Debug, Clone)]
+pub struct PreviewAttachment {
+    /// Properti nama/tipe/CID; `data` selalu `Missing`.
+    pub meta: Attachment,
+    /// Panjang data lampiran (byte); untuk pesan tersemat atau data yang tidak ada,
+    /// `PR_ATTACH_SIZE` (0x0E20).
+    pub size: Option<u64>,
+    pub embedded: bool,
+    /// Alasan lampiran ini tidak ikut ke `.eml` (jenis saja).
+    pub skipped: Option<&'static str>,
+    /// Posisi (1-based) di daftar lampiran pesan, sama dengan yang dipakai nama otomatis `.eml`.
+    pub index: usize,
+}
+
+/// Pesan untuk preview: properti pesan (tanpa lampiran) dan metadata lampiran.
+#[derive(Debug, Clone)]
+pub struct PreviewRead {
+    pub message: MessageData,
+    pub attachments: Vec<PreviewAttachment>,
+}
+
+/// `NodeId` bertipe folder biasa atau pesan biasa.
+fn nid_type(nid: u32) -> Option<NodeIdType> {
+    NodeId::from(nid).id_type().ok()
+}
+
+pub fn is_folder_nid(nid: u32) -> bool {
+    matches!(
+        nid_type(nid),
+        Some(NodeIdType::NormalFolder | NodeIdType::SearchFolder)
+    )
+}
+
+pub fn is_message_nid(nid: u32) -> bool {
+    matches!(
+        nid_type(nid),
+        Some(NodeIdType::NormalMessage | NodeIdType::AssociatedMessage)
+    )
 }
 
 enum Inner {
@@ -68,6 +144,9 @@ enum Inner {
 pub struct PstReader {
     inner: Inner,
     info: StoreInfo,
+    /// Folder yang terakhir dibuka untuk daftar pesan: halaman berikutnya tidak membaca ulang
+    /// contents table. Satu folder saja, jadi memorinya terbatas pada satu tabel.
+    last_folder: RefCell<Option<(u32, Rc<dyn Folder>)>>,
 }
 
 impl PstReader {
@@ -109,6 +188,7 @@ impl PstReader {
                 Ok(Self {
                     inner: Inner::Ansi(store),
                     info,
+                    last_folder: RefCell::default(),
                 })
             }
             21..=23 => {
@@ -118,6 +198,7 @@ impl PstReader {
                 Ok(Self {
                     inner: Inner::Unicode(store),
                     info,
+                    last_folder: RefCell::default(),
                 })
             }
             _ => Err(Error::NotPst {
@@ -147,16 +228,88 @@ impl PstReader {
         }
     }
 
-    /// Membaca satu item. `in_scope` memutuskan dari kelas pesan apakah item perlu dibaca utuh.
+    /// Membaca satu item. `in_scope` memutuskan dari kelas pesan apakah item perlu dibaca utuh;
+    /// `accept` (filter tanggal/subjek) dievaluasi setelah properti pesan dibaca dan sebelum
+    /// lampiran dibaca.
     pub fn read_message(
         &self,
         nid: u32,
         in_scope: &dyn Fn(&str) -> bool,
+        accept: &dyn Fn(&MessageData) -> Option<FilterReason>,
     ) -> io::Result<ReadOutcome> {
         match &self.inner {
-            Inner::Unicode(s) => uni::read_message(s, nid, in_scope),
-            Inner::Ansi(s) => ansi::read_message(s, nid, in_scope),
+            Inner::Unicode(s) => uni::read_message(s, nid, in_scope, accept),
+            Inner::Ansi(s) => ansi::read_message(s, nid, in_scope, accept),
         }
+    }
+
+    /// Membaca satu pesan untuk preview: properti dan metadata lampiran, tanpa menyalin data.
+    pub fn read_preview(&self, nid: u32) -> io::Result<PreviewRead> {
+        match &self.inner {
+            Inner::Unicode(s) => uni::read_preview(s, nid),
+            Inner::Ansi(s) => ansi::read_preview(s, nid),
+        }
+    }
+
+    fn open_folder_cached(&self, nid: u32) -> io::Result<Rc<dyn Folder>> {
+        if let Some((n, f)) = &*self.last_folder.borrow()
+            && *n == nid
+        {
+            return Ok(f.clone());
+        }
+        let f = match &self.inner {
+            Inner::Unicode(s) => uni::open_folder(s, nid),
+            Inner::Ansi(s) => ansi::open_folder(s, nid),
+        }?;
+        *self.last_folder.borrow_mut() = Some((nid, f.clone()));
+        Ok(f)
+    }
+
+    /// Halaman baris contents table (`offset..offset+limit`), dibaca dari kolom tabel tanpa
+    /// membuka pesan satu per satu. Hanya jendela yang diminta yang di-decode.
+    pub fn contents_page(
+        &self,
+        folder_nid: u32,
+        offset: u64,
+        limit: u32,
+    ) -> io::Result<ContentsPage> {
+        let f = self.open_folder_cached(folder_nid)?;
+        let Some(t) = f.contents_table() else {
+            return Ok(ContentsPage::default());
+        };
+        let total = t.rows_matrix().count() as u64;
+        let ctx = t.context();
+        let cols = ctx.columns();
+        let col = |id: u16| cols.iter().find(|c| c.prop_id() == id);
+        let missing_columns: Vec<u16> = [0x001A, 0x0037, 0x0042, 0x0E06, 0x0E07, 0x0E08]
+            .into_iter()
+            .filter(|id| col(*id).is_none())
+            .collect();
+        // Tabel ANSI memakai codepage store yang tidak dibaca di sini; hanya untuk tampilan.
+        let enc = encoding_rs::WINDOWS_1252;
+        let skip = usize::try_from(offset).unwrap_or(usize::MAX);
+        let mut rows = Vec::new();
+        for row in t.rows_matrix().skip(skip).take(limit as usize) {
+            let cell = |id: u16| -> Option<PropertyValue> {
+                let c = col(id)?;
+                let v = row.column_value(ctx, c).ok()??;
+                t.read_column(&v, c.prop_type()).ok()
+            };
+            rows.push(ContentsRow {
+                nid: u32::from(row.id()),
+                class: text_of(cell(0x001A).as_ref(), enc).unwrap_or_default(),
+                subject: text_of(cell(0x0037).as_ref(), enc),
+                sender: nonempty(text_of(cell(0x0042).as_ref(), enc)),
+                delivery_time: time_of(cell(0x0E06).as_ref()),
+                flags: int32_of(cell(0x0E07).as_ref()).unwrap_or(0),
+                size: int_of(cell(0x0E08).as_ref()).and_then(|v| u64::try_from(v).ok()),
+            });
+        }
+        Ok(ContentsPage {
+            total,
+            rows,
+            missing_columns,
+        })
     }
 }
 
@@ -378,7 +531,7 @@ macro_rules! variant {
         mod $modname {
             use super::*;
 
-            fn open_folder(store: &Rc<$Store>, nid: u32) -> io::Result<Rc<dyn Folder>> {
+            pub(super) fn open_folder(store: &Rc<$Store>, nid: u32) -> io::Result<Rc<dyn Folder>> {
                 let eid = store.properties().make_entry_id(NodeId::from(nid))?;
                 store.open_folder(&eid)
             }
@@ -446,6 +599,7 @@ macro_rules! variant {
                 msg: Rc<$Msg>,
                 depth: usize,
                 in_scope: &dyn Fn(&str) -> bool,
+                accept: &dyn Fn(&MessageData) -> Option<FilterReason>,
             ) -> io::Result<ReadOutcome> {
                 let class = msg.properties().message_class().unwrap_or_default();
                 if !in_scope(&class) {
@@ -453,6 +607,9 @@ macro_rules! variant {
                 }
                 let p = |id| msg.properties().get(id);
                 let mut data = fill_props(&p, msg.recipient_table().cloned(), class);
+                if let Some(reason) = accept(&data) {
+                    return Ok(ReadOutcome::Filtered(reason));
+                }
                 let Some(table) = msg.attachment_table() else {
                     return Ok(ReadOutcome::Message(Box::new(data)));
                 };
@@ -474,13 +631,15 @@ macro_rules! variant {
                             AttachData::Missing("embedded_too_deep")
                         }
                         Some(AttachmentData::Message(_)) => match Embedded::embedded(&*att) {
-                            Some(inner) => match message(store, inner, depth + 1, &|_| true) {
-                                Ok(ReadOutcome::Message(m)) => AttachData::Message(m),
-                                Ok(ReadOutcome::OutOfScope(_)) => {
-                                    AttachData::Missing("embedded_out_of_scope")
+                            Some(inner) => {
+                                match message(store, inner, depth + 1, &|_| true, &|_| None) {
+                                    Ok(ReadOutcome::Message(m)) => AttachData::Message(m),
+                                    Ok(ReadOutcome::OutOfScope(_) | ReadOutcome::Filtered(_)) => {
+                                        AttachData::Missing("embedded_out_of_scope")
+                                    }
+                                    Err(_) => AttachData::Missing("embedded_read_failed"),
                                 }
-                                Err(_) => AttachData::Missing("embedded_read_failed"),
-                            },
+                            }
                             None => AttachData::Missing("embedded_unsupported_ansi"),
                         },
                         None => match method {
@@ -498,10 +657,76 @@ macro_rules! variant {
                 store: &Rc<$Store>,
                 nid: u32,
                 in_scope: &dyn Fn(&str) -> bool,
+                accept: &dyn Fn(&MessageData) -> Option<FilterReason>,
             ) -> io::Result<ReadOutcome> {
                 let eid = store.properties().make_entry_id(NodeId::from(nid))?;
                 let msg = <$Msg>::read(store.clone(), &eid, None)?;
-                message(store, msg, 0, in_scope)
+                message(store, msg, 0, in_scope, accept)
+            }
+
+            pub(super) fn read_preview(store: &Rc<$Store>, nid: u32) -> io::Result<PreviewRead> {
+                let eid = store.properties().make_entry_id(NodeId::from(nid))?;
+                let msg = <$Msg>::read(store.clone(), &eid, None)?;
+                let class = msg.properties().message_class().unwrap_or_default();
+                let p = |id| msg.properties().get(id);
+                let mut data = fill_props(&p, msg.recipient_table().cloned(), class);
+                let mut attachments = Vec::new();
+                if let Some(table) = msg.attachment_table() {
+                    let rows: Vec<u32> = table.rows_matrix().map(|r| u32::from(r.id())).collect();
+                    for id in rows {
+                        let att = match <$Att>::read(msg.clone(), NodeId::from(id), None) {
+                            Ok(a) => a,
+                            Err(_) => {
+                                // Sama dengan konversi: tidak masuk `.eml` dan tidak memakai nomor.
+                                data.notes.push("attachment_open_failed");
+                                continue;
+                            }
+                        };
+                        let ap = att.properties();
+                        let ap_get = |pid| ap.get(pid);
+                        let method = ap.attachment_method().unwrap_or(-1);
+                        // Hanya panjang yang dibaca; `data()` meminjam buffer milik pstsmith.
+                        let (embedded, skipped, data_len) = match att.data() {
+                            Some(AttachmentData::Binary(b)) => {
+                                (false, None, Some(b.buffer().len()))
+                            }
+                            Some(AttachmentData::Message(_)) => (
+                                true,
+                                match Embedded::embedded(&*att) {
+                                    Some(_) => None,
+                                    None => Some("embedded_unsupported_ansi"),
+                                },
+                                None,
+                            ),
+                            None => (
+                                false,
+                                Some(match method {
+                                    2 | 4 | 7 => "attachment_by_reference",
+                                    _ => "attachment_no_data",
+                                }),
+                                None,
+                            ),
+                        };
+                        // Panjang data bila ada (sama dengan ukuran berkas hasil ekspor);
+                        // `PR_ATTACH_SIZE` (0x0E20) memuat overhead objek lampiran sehingga lebih
+                        // besar, dan hanya dipakai untuk pesan tersemat atau data yang tidak ada.
+                        let size = data_len
+                            .map(|n| n as u64)
+                            .or_else(|| int_of(ap.get(0x0E20)).and_then(|v| u64::try_from(v).ok()));
+                        attachments.push(PreviewAttachment {
+                            meta: fill_attachment(&ap_get, method, AttachData::Missing("preview")),
+                            size,
+                            embedded,
+                            skipped,
+                            // Lampiran yang gagal dibuka tidak memakai nomor, seperti di konversi.
+                            index: attachments.len() + 1,
+                        });
+                    }
+                }
+                Ok(PreviewRead {
+                    message: data,
+                    attachments,
+                })
             }
         }
     };

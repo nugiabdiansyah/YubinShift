@@ -23,6 +23,23 @@ pub enum Error {
     OutputExists(PathBuf),
     #[error("tidak ada file .pst di {0}")]
     NoPstFound(PathBuf),
+    #[error("folder dengan id {0} tidak ada di PST")]
+    UnknownFolder(u32),
+    #[error("id {0} bukan pesan di PST ini")]
+    UnknownMessage(u32),
+    #[error("permintaan tidak valid: {0}")]
+    InvalidRequest(&'static str),
+    #[error(
+        "pilihan folder (dipilih atau dikecualikan, berdasarkan id) hanya berlaku untuk satu file PST, bukan mode folder (input direktori)"
+    )]
+    FolderFilterInBatch,
+    /// Satu pesan gagal dibaca; hanya jenis error, tanpa isi.
+    #[error("pesan tidak bisa dibaca ({0})")]
+    Item(String),
+    #[error("sesi PST sudah ditutup")]
+    SessionClosed,
+    #[error("panic di parser: permintaan dibatalkan dan PST dibuka ulang")]
+    Panicked,
     #[error("kesalahan internal: {0}")]
     Internal(String),
     #[error("job dibatalkan")]

@@ -64,6 +64,12 @@ Aturan arsitektur:
   epoch UTC.
 - Dependency baru hanya berlisensi MIT, Apache-2.0, BSD, ISC, Zlib, atau Unicode. GPL, AGPL, LGPL, dan MPL tidak
   boleh dipakai tanpa persetujuan.
+- Pengecualian lisensi (disetujui owner di APIN-501, 2026-12-18): dependency **transitif** yang tidak dimodifikasi
+  dari Tauri dan alat build frontend boleh berlisensi MPL-2.0 (`option-ext` di runtime; `cssparser`,
+  `cssparser-macros`, `selectors`, `dtoa-short` saat build; `lightningcss` beserta binding native-nya di dev),
+  BlueOak-1.0.0 (`graceful-fs`, dev), dan `Apache-2.0 WITH LLVM-exception` (`target-lexicon`, build).
+  Dependency langsung tetap hanya dari daftar di atas. Dependency transitif baru di luar daftar ini butuh
+  persetujuan baru. DOMPurify, bila dipakai, diambil lewat opsi Apache-2.0.
 
 ## Aturan desktop (`apps/desktop`, APIN-502)
 

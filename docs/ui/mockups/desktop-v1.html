@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YubinShift desktop v1 mockups</title>
+<!--
+  Static mockup for docs/ui/desktop-v1.md (APIN-495). Reference only, not app code.
+  No external resources: CSS, icons and script are inline. All data is synthetic (@example.invalid).
+  Open desktop-v1.html#<screen>; add ?theme=dark or ?theme=light to force a theme.
+-->
+<style>
+:root{
+  --bg:#F5F6F8;--surface:#FFFFFF;--surface-2:#EDF0F4;--border:#7A8494;--divider:#D9DEE5;
+  --text:#1B2230;--text-muted:#545F6E;--primary:#2B4C7E;--primary-hover:#213D66;--on-primary:#FFFFFF;
+  --accent:#B4442C;--focus:#1F6FEB;--danger:#B42318;--warning:#8A5300;--success:#1E7A46;
+  --info-bg:#E7EFFA;--warning-bg:#FFF3DA;--danger-bg:#FDECEA;--shadow:0 1px 2px rgba(16,24,40,.06),0 4px 16px rgba(16,24,40,.08);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --bg:#12161C;--surface:#1A2029;--surface-2:#232A35;--border:#66748A;--divider:#2E3744;
+  --text:#E6EAF0;--text-muted:#A7B1BE;--primary:#8DB0E6;--primary-hover:#A9C4EE;--on-primary:#0E1520;
+  --accent:#F0957E;--focus:#79B0FF;--danger:#F28B82;--warning:#E6B44C;--success:#6FCF97;
+  --info-bg:#1D2A3D;--warning-bg:#33290F;--danger-bg:#3A1E1C;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.4);
+  color-scheme:dark;
+}}
+:root[data-theme=dark]{
+  --bg:#12161C;--surface:#1A2029;--surface-2:#232A35;--border:#66748A;--divider:#2E3744;
+  --text:#E6EAF0;--text-muted:#A7B1BE;--primary:#8DB0E6;--primary-hover:#A9C4EE;--on-primary:#0E1520;
+  --accent:#F0957E;--focus:#79B0FF;--danger:#F28B82;--warning:#E6B44C;--success:#6FCF97;
+  --info-bg:#1D2A3D;--warning-bg:#33290F;--danger-bg:#3A1E1C;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 16px rgba(0,0,0,.4);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.45 "Segoe UI",-apple-system,BlinkMacSystemFont,Ubuntu,"Noto Sans","DejaVu Sans",system-ui,sans-serif;background:var(--bg);color:var(--text)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+svg.i{width:16px;height:16px;flex:none;vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* index */
+.index{max-width:720px;margin:40px auto;padding:0 24px}
+.index a{color:var(--primary)}
+.index li{margin:6px 0}
+
+/* window */
+.screen{display:none}
+.screen.on{display:flex}
+.app{flex-direction:column;height:100vh;min-height:700px;min-width:1024px;position:relative}
+.top{height:56px;flex:none;display:flex;align-items:center;gap:28px;padding:0 20px;background:var(--surface);border-bottom:1px solid var(--divider)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:15px;letter-spacing:.1px}
+.mark{width:28px;height:28px;border-radius:8px;background:var(--accent);display:grid;place-items:center;color:#fff}
+.mark svg{width:18px;height:18px;stroke:#fff}
+.steps{display:flex;align-items:center;gap:6px;list-style:none;margin:0;padding:0}
+.steps li{display:flex;align-items:center;gap:6px}
+.steps li+li::before{content:"";width:22px;height:1px;background:var(--border);margin-right:2px}
+.step{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:6px;border:0;background:none;color:var(--text-muted);font-size:13px}
+.step .n{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--border);display:grid;place-items:center;font-size:11px;font-weight:600}
+.step.done{color:var(--text)}
+.step.done .n{background:var(--surface-2);border-color:var(--text-muted)}
+.step.cur{color:var(--text);font-weight:600;box-shadow:inset 0 -2px 0 var(--primary);border-radius:0}
+.step.cur .n{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+button.step:hover{background:var(--surface-2)}
+.steps.locked .step{opacity:1}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.foot{height:64px;flex:none;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--surface);border-top:1px solid var(--divider)}
+.foot .hint{flex:1;color:var(--text-muted)}
+.btn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 16px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-weight:550}
+.btn:hover{background:var(--surface-2)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.btn.primary:hover{background:var(--primary-hover)}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:var(--surface)}
+.btn.ghost{border-color:transparent;background:none;color:var(--primary);padding:0 8px}
+.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.btn:disabled{background:var(--surface-2);border-color:var(--divider);color:var(--text-muted)}
+.iconbtn{width:30px;height:30px;display:inline-grid;place-items:center;border-radius:6px;border:1px solid transparent;background:none;color:var(--text-muted)}
+.iconbtn:hover{background:var(--surface-2);color:var(--text)}
+.iconbtn:disabled{color:var(--divider);background:none}
+h1{font-size:20px;line-height:1.3;margin:0;font-weight:650}
+h2{font-size:15px;margin:0;font-weight:650}
+h3{font-size:13px;margin:0;font-weight:650;color:var(--text-muted);text-transform:none}
+.pad{padding:24px 28px}
+.lead{margin:6px 0 0;color:var(--text-muted)}
+
+/* badges & banners */
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:20px;padding:0 8px;border-radius:10px;border:1px solid var(--border);color:var(--text);white-space:nowrap}
+.badge svg.i{width:13px;height:13px;vertical-align:-2px}
+.badge.warn{border-color:var(--warning);color:var(--warning);background:var(--warning-bg)}
+.badge.err{border-color:var(--danger);color:var(--danger);background:var(--danger-bg)}
+.badge.ok{border-color:var(--success);color:var(--success)}
+.badge.plain{border-color:var(--divider);color:var(--text-muted)}
+.banner{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;border:1px solid var(--divider);background:var(--info-bg)}
+.banner.warn{background:var(--warning-bg);border-color:var(--warning)}
+.banner.warn>svg{color:var(--warning)}
+.banner.err{background:var(--danger-bg);border-color:var(--danger)}
+.banner.err>svg{color:var(--danger)}
+.banner b{display:block}
+.st{display:inline-flex;align-items:center;gap:6px}
+.st.ok{color:var(--success)} .st.err{color:var(--danger)} .st.warn{color:var(--warning)}
+
+/* start */
+.start{flex:1;display:flex;flex-direction:column;justify-content:center;max-width:760px;margin:0 auto;padding:0 28px;width:100%}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:28px}
+.card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;padding:22px;border-radius:12px;border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow)}
+.card:hover{border-color:var(--primary)}
+.card .ic{width:40px;height:40px;border-radius:10px;background:var(--info-bg);display:grid;place-items:center;color:var(--primary)}
+.card .ic svg{width:22px;height:22px}
+.card strong{font-size:16px}
+.offline{display:flex;gap:8px;align-items:center;margin-top:22px;color:var(--text-muted)}
+
+/* table */
+.tablewrap{margin-top:14px;border:1px solid var(--divider);border-radius:10px;background:var(--surface);overflow:hidden}
+table{border-collapse:collapse;width:100%}
+th{font-size:12px;font-weight:600;text-align:left;color:var(--text-muted);background:var(--surface-2);padding:8px 12px;border-bottom:1px solid var(--divider)}
+td{padding:9px 12px;border-bottom:1px solid var(--divider);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right;white-space:nowrap}
+.fname{font-weight:600}
+.fpath{font-size:12px;color:var(--text-muted)}
+.notes{display:flex;flex-wrap:wrap;gap:4px}
+.rowact{display:flex;gap:4px;justify-content:flex-end;align-items:center}
+tr.bad .fname{color:var(--text-muted)}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--divider);border-top-color:var(--primary);display:inline-block;vertical-align:-2px}
+@media (prefers-reduced-motion:no-preference){.spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}}
+.headrow{display:flex;align-items:flex-end;gap:10px}
+.headrow .grow{flex:1}
+
+/* preview */
+.pvhead{flex:none;display:flex;align-items:center;gap:12px;padding:10px 20px;border-bottom:1px solid var(--divider);background:var(--surface)}
+.pvhead select{height:32px;border-radius:7px;border:1px solid var(--border);background:var(--surface);padding:0 8px;font-weight:600}
+.pvmeta{display:flex;gap:8px;align-items:center;color:var(--text-muted);font-size:13px;flex-wrap:wrap}
+.pvsel{margin-left:auto;font-size:13px}
+.panes{flex:1;min-height:0;display:grid;grid-template-columns:240px 340px 1fr}
+.pane{min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--divider);background:var(--surface)}
+.pane:last-child{border-right:0}
+.panehead{flex:none;padding:10px 14px;border-bottom:1px solid var(--divider)}
+.scroll{flex:1;min-height:0;overflow:auto}
+.tree{list-style:none;margin:0;padding:6px 0}
+.tree ul{list-style:none;margin:0;padding:0}
+.node{display:flex;align-items:center;gap:6px;padding:4px 10px 4px calc(8px + var(--d,0)*18px);min-height:30px}
+.node:hover{background:var(--surface-2)}
+.node.sel{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--primary)}
+.tw{width:16px;color:var(--text-muted);display:inline-grid;place-items:center}
+.cb{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--border);display:inline-grid;place-items:center;flex:none;background:var(--surface)}
+.cb.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.cb.mixed{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.cb.off-dis{background:var(--surface-2);border-color:var(--divider)}
+.cb svg{width:12px;height:12px;stroke-width:3}
+.node .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.node .ct{font-size:12px;color:var(--text-muted)}
+.node.dis .nm{color:var(--text-muted)}
+.node .sub{display:block;font-size:11px;color:var(--text-muted)}
+.msgs{list-style:none;margin:0;padding:0}
+.msg{padding:8px 14px 8px 22px;border-bottom:1px solid var(--divider);position:relative}
+.msg.sel{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--primary)}
+.msg .l1,.msg .l2{display:flex;gap:8px;align-items:center}
+.msg .who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg .when{font-size:12px;color:var(--text-muted)}
+.msg .l2{font-size:13px;color:var(--text-muted)}
+.msg .subj{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg.unread .who,.msg.unread .subj{font-weight:650;color:var(--text)}
+.msg.unread::before{content:"";position:absolute;left:9px;top:15px;width:7px;height:7px;border-radius:50%;background:var(--primary)}
+.pager{flex:none;display:flex;align-items:center;gap:6px;padding:6px 10px 6px 14px;border-top:1px solid var(--divider);font-size:13px}
+.pager span{flex:1;color:var(--text-muted)}
+.note{font-size:12px;color:var(--text-muted);margin-top:4px}
+.skel{height:12px;border-radius:4px;background:var(--surface-2);margin:6px 0}
+.mhead{padding:14px 18px;border-bottom:1px solid var(--divider)}
+.mhead h2{font-size:16px;margin-bottom:8px}
+dl.hdr{display:grid;grid-template-columns:70px 1fr;gap:2px 10px;margin:0;font-size:13px}
+dl.hdr dt{color:var(--text-muted)}
+dl.hdr dd{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mbody{padding:12px 18px}
+.frame{margin-top:8px;border:1px solid var(--divider);border-radius:8px;background:#fff;color:#222;padding:14px 16px;font:13px/1.5 Arial,Helvetica,sans-serif}
+.frame .ph{display:inline-flex;align-items:center;gap:6px;border:1px dashed #999;color:#555;padding:14px 18px;border-radius:6px;font-size:12px;margin:6px 0}
+.atts{list-style:none;margin:8px 0 0;padding:0}
+.atts li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--divider);font-size:13px}
+.atts li:last-child{border-bottom:0}
+.atts .an{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.disc{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:13px;color:var(--text-muted)}
+.empty{flex:1;display:grid;place-items:center;text-align:center;color:var(--text-muted);padding:20px}
+
+/* options */
+.opts{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:12px 28px 14px;overflow:auto}
+.box{border:1px solid var(--divider);border-radius:10px;background:var(--surface);padding:12px 16px}
+.box+.box{margin-top:12px}
+.box h2{margin-bottom:10px}
+label.lbl{display:block;font-weight:600;font-size:13px;margin-bottom:5px}
+.field{display:flex;gap:8px}
+.input{height:36px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:0 10px;display:flex;align-items:center;flex:1;min-width:0}
+.input.ro{background:var(--surface-2)}
+.check{display:flex;gap:8px;align-items:center;margin-top:10px}
+.radio{display:flex;gap:10px;padding:8px 12px;border:1px solid var(--divider);border-radius:8px;margin-top:8px}
+.radio.on{border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
+.rd{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--border);flex:none;margin-top:2px;display:grid;place-items:center}
+.rd.on{border-color:var(--primary)}
+.rd.on::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--primary)}
+.radio .help{font-size:12.5px;color:var(--text-muted);margin-top:2px}
+.dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dates .input{justify-content:space-between}
+.tokens{min-height:36px;border:1px solid var(--border);border-radius:8px;padding:4px 6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--surface)}
+.tok{display:inline-flex;align-items:center;gap:2px;background:var(--surface-2);border:1px solid var(--divider);border-radius:6px;padding:0 2px 0 8px;font-size:13px;height:26px}
+.tok button{border:0;background:none;width:22px;height:22px;display:grid;place-items:center;color:var(--text-muted);border-radius:4px}
+.tokens .ph{color:var(--text-muted);font-size:13px;padding-left:4px}
+.help{font-size:12.5px;color:var(--text-muted);margin-top:5px}
+.sum td{padding:5px 0;border-bottom:1px solid var(--divider);font-size:13px}
+.sum tr.tot td{font-weight:650;border-bottom:0}
+
+/* convert */
+.conv{flex:1;padding:24px 28px;overflow:auto}
+.bar{height:10px;border-radius:5px;background:var(--surface-2);border:1px solid var(--divider);overflow:hidden;margin:10px 0 6px}
+.bar>i{display:block;height:100%;background:var(--primary)}
+.bar.big{height:12px}
+.curjob{margin-top:20px;border:1px solid var(--divider);border-radius:10px;background:var(--surface);padding:14px 16px}
+.plist{list-style:none;margin:16px 0 0;padding:0;border:1px solid var(--divider);border-radius:10px;background:var(--surface)}
+.plist li{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--divider)}
+.plist li:last-child{border-bottom:0}
+.plist .pn{width:220px;font-weight:600}
+.scrim{position:absolute;inset:0;background:rgba(10,14,20,.55);display:grid;place-items:center}
+.dialog{width:440px;background:var(--surface);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.35);padding:20px 22px;border:1px solid var(--divider)}
+.dialog p{margin:10px 0 18px;color:var(--text-muted)}
+.dialog .acts{display:flex;justify-content:flex-end;gap:10px}
+
+/* results */
+.res{flex:1;min-height:0;display:grid;grid-template-columns:1fr 350px;gap:18px;padding:18px 28px;overflow:hidden}
+.res .left{min-height:0;overflow:auto}
+.rhead{display:flex;align-items:center;gap:10px}
+.rhead svg.i{width:22px;height:22px}
+.dest{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--text-muted);flex-wrap:wrap}
+.pcard{border:1px solid var(--divider);border-radius:10px;background:var(--surface);padding:12px 14px;margin-top:12px}
+.pcard .t{display:flex;align-items:center;gap:8px}
+.pcard .t .nm{font-weight:600;flex:1}
+.stats{display:flex;gap:18px;margin-top:8px;font-size:13px;flex-wrap:wrap}
+.stats b{display:block;font-size:15px}
+.stats .k{color:var(--text-muted);font-size:12px}
+.guide{border:1px solid var(--divider);border-radius:10px;background:var(--surface);padding:14px 16px;min-height:0;overflow:auto}
+.guide ol{margin:10px 0 0;padding-left:20px;font-size:13px}
+.guide li{margin-bottom:10px}
+pre.code{margin:6px 0;padding:8px 10px;background:var(--surface-2);border:1px solid var(--divider);border-radius:6px;font:12px/1.45 ui-monospace,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;white-space:pre-wrap;word-break:break-all}
+.gnote{font-size:12.5px;margin-top:10px}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M3 7l9 6 9-6"/><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M15 17h6m-2-2 2 2-2 2"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-err" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16v.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></symbol>
+  <symbol id="i-wait" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9h6v6H9z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4L15 7"/></symbol>
+  <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+</svg>
+
+<!-- index (no hash) -->
+<div class="index" id="index" hidden>
+  <h1>YubinShift desktop v1: mockups</h1>
+  <p class="muted">Reference for <code>docs/ui/desktop-v1.md</code>. Add <code>?theme=dark</code> or <code>?theme=light</code> to force a theme.</p>
+  <ol>
+    <li><a href="#start">start</a>: Files, empty</li>
+    <li><a href="#start-no-pst">start-no-pst</a>: folder has no PST files</li>
+    <li><a href="#files">files</a>: list of PST files with every row state</li>
+    <li><a href="#preview">preview</a>: folder tree, messages, HTML message</li>
+    <li><a href="#preview-nonmail">preview-nonmail</a>: non-email folder, ANSI notice</li>
+    <li><a href="#preview-loading">preview-loading</a>: loading list and message</li>
+    <li><a href="#options">options</a>: destination, format, filters, summary</li>
+    <li><a href="#converting">converting</a>: batch progress</li>
+    <li><a href="#confirm-close">confirm-close</a>: closing the window during conversion</li>
+    <li><a href="#results">results</a>: finished with problems, import guide</li>
+    <li><a href="#results-stopped">results-stopped</a>: destination drive full</li>
+  </ol>
+</div>
+
+<template id="tpl-top">
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true"><svg class="i"><use href="#i-mark"/></svg></span>YubinShift</div>
+    <nav aria-label="Steps"><ol class="steps" data-steps></ol></nav>
+  </header>
+</template>
+
+<!-- 1. START -->
+<section class="screen app" id="s-start" data-step="1">
+  <main>
+    <div class="start">
+      <h1 tabindex="-1">Convert Outlook PST files for Zimbra</h1>
+      <p class="lead">Add the PST files you want to convert. You can preview them before converting.</p>
+      <div class="cards">
+        <button class="card" type="button"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-file"/></svg></span><strong>Add PST files</strong><span class="muted">Pick one or more .pst files.</span></button>
+        <button class="card" type="button"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-folder"/></svg></span><strong>Add a folder</strong><span class="muted">Adds every .pst file directly in the folder. Subfolders are not searched.</span></button>
+      </div>
+      <p class="offline"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Everything runs on this computer. Nothing is uploaded.</p>
+    </div>
+  </main>
+  <footer class="foot"><span class="hint" aria-live="polite">Add at least one PST file to continue.</span><button class="btn primary" disabled>Next</button></footer>
+</section>
+
+<!-- 1b. START: no PST -->
+<section class="screen app" id="s-start-no-pst" data-step="1">
+  <main>
+    <div class="start">
+      <div class="banner err" role="alert" tabindex="-1">
+        <svg class="i" aria-hidden="true"><use href="#i-err"/></svg>
+        <div style="flex:1"><b>No PST files in this folder</b>D:\Backup\Mail has no .pst files directly inside it. Subfolders are not searched.</div>
+        <button class="btn sm" type="button">Choose another folder</button>
+      </div>
+      <h1 tabindex="-1" style="margin-top:24px">Convert Outlook PST files for Zimbra</h1>
+      <p class="lead">Add the PST files you want to convert. You can preview them before converting.</p>
+      <div class="cards">
+        <button class="card" type="button"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-file"/></svg></span><strong>Add PST files</strong><span class="muted">Pick one or more .pst files.</span></button>
+        <button class="card" type="button"><span class="ic" aria-hidden="true"><svg class="i"><use href="#i-folder"/></svg></span><strong>Add a folder</strong><span class="muted">Adds every .pst file directly in the folder. Subfolders are not searched.</span></button>
+      </div>
+      <p class="offline"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Everything runs on this computer. Nothing is uploaded.</p>
+    </div>
+  </main>
+  <footer class="foot"><span class="hint">Add at least one PST file to continue.</span><button class="btn primary" disabled>Next</button></footer>
+</section>
+
+<!-- 2. FILES -->
+<section class="screen app" id="s-files" data-step="1">
+  <main class="pad" style="overflow:auto">
+    <div class="headrow">
+      <div class="grow"><h1 tabindex="-1">Files to convert</h1><p class="lead">3 of 6 files can be converted.</p></div>
+      <button class="btn sm" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add PST files</button>
+      <button class="btn sm" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add folder</button>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th style="width:30%">File</th><th>Format</th><th class="r">Size</th><th class="r">Email items</th><th>Notes</th><th class="r"><span class="sr">Actions</span></th></tr></thead>
+        <tbody>
+          <tr><td><div class="fname">Arsip-2023.pst</div><div class="fpath">D:\Backup\Mail</div></td><td><span class="badge plain">Unicode</span></td><td class="r num">2.4 GB</td><td class="r num">18,204</td><td><div class="notes"><span class="badge"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Password-protected</span></div></td><td><div class="rowact"><button class="btn sm">Preview</button><button class="iconbtn" aria-label="Remove Arsip-2023.pst"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div></td></tr>
+          <tr><td><div class="fname">Kantor-lama.pst</div><div class="fpath">D:\Backup\Mail</div></td><td><span class="badge plain">ANSI</span></td><td class="r num">812 MB</td><td class="r num">6,930</td><td><div class="notes"><span class="badge warn"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>Older format (ANSI)</span></div></td><td><div class="rowact"><button class="btn sm">Preview</button><button class="iconbtn" aria-label="Remove Kantor-lama.pst"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div></td></tr>
+          <tr><td><div class="fname">Proyek.pst</div><div class="fpath">E:\Arsip</div></td><td><span class="badge plain">Unicode</span></td><td class="r num">96 MB</td><td class="r num">1,204</td><td></td><td><div class="rowact"><button class="btn sm">Preview</button><button class="iconbtn" aria-label="Remove Proyek.pst"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div></td></tr>
+          <tr class="bad"><td><div class="fname">Kalender.pst</div><div class="fpath">D:\Backup\Mail</div></td><td><span class="badge plain">Unicode</span></td><td class="r num">3 MB</td><td class="r num">0</td><td><div class="notes"><span class="badge plain"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>No email to convert</span></div></td><td><div class="rowact"><button class="iconbtn" aria-label="Remove Kalender.pst"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div></td></tr>
+          <tr class="bad"><td><div class="fname">Rusak.pst</div><div class="fpath">D:\Backup\Mail</div></td><td class="muted">—</td><td class="r num">1.1 GB</td><td class="r muted">—</td><td><div class="notes"><span class="badge err"><svg class="i" aria-hidden="true"><use href="#i-err"/></svg>This PST file is damaged and can't be read.</span></div></td><td><div class="rowact"><button class="iconbtn" aria-label="Remove Rusak.pst"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div></td></tr>
+          <tr><td><div class="fname">Besar-2019.pst</div><div class="fpath">D:\Backup\Mail</div></td><td colspan="4" class="muted"><span class="spin" aria-hidden="true"></span> Reading folders…</td><td><div class="rowact"><button class="iconbtn" aria-label="Remove Besar-2019.pst"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+  <footer class="foot"><span class="hint" aria-live="polite">Files that can't be converted are skipped.</span><button class="btn primary" disabled>Next</button></footer>
+</section>
+
+<!-- 3. PREVIEW -->
+<section class="screen app" id="s-preview" data-step="2">
+  <main>
+    <div class="pvhead">
+      <h1 class="sr" tabindex="-1">Preview</h1>
+      <label class="sr" for="pvf">Previewing file</label>
+      <select id="pvf"><option>Arsip-2023.pst</option><option>Kantor-lama.pst</option><option>Proyek.pst</option></select>
+      <div class="pvmeta num"><span>Unicode</span>·<span>2.4 GB</span>·<span>18,240 items</span><span class="badge"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Password-protected</span></div>
+      <div class="pvsel num">12 of 14 folders selected · up to 18,204 items</div>
+    </div>
+    <div class="panes">
+      <div class="pane">
+        <div class="panehead"><h3>Folders</h3></div>
+        <div class="scroll">
+          <ul class="tree" role="tree" aria-label="Folders">
+            <li role="treeitem" aria-expanded="true" aria-checked="mixed"><div class="node sel" style="--d:0"><span class="tw"><svg class="i"><use href="#i-down"/></svg></span><span class="cb mixed"><svg class="i"><use href="#i-minus"/></svg></span><span class="nm">Inbox</span><span class="ct num">1,204</span></div>
+              <ul role="group">
+                <li role="treeitem" aria-checked="true"><div class="node" style="--d:1"><span class="tw"></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Proyek 2026</span><span class="ct num">310</span></div></li>
+                <li role="treeitem" aria-checked="false"><div class="node" style="--d:1"><span class="tw"></span><span class="cb"></span><span class="nm">Newsletter</span><span class="ct num">2,644</span></div></li>
+                <li role="treeitem" aria-checked="true"><div class="node" style="--d:1"><span class="tw"></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Vendor</span><span class="ct num">418</span></div></li>
+              </ul></li>
+            <li role="treeitem" aria-checked="true"><div class="node" style="--d:0"><span class="tw"><svg class="i"><use href="#i-right"/></svg></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Sent Items</span><span class="ct num">5,912</span></div></li>
+            <li role="treeitem" aria-checked="true"><div class="node" style="--d:0"><span class="tw"></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Drafts</span><span class="ct num">14</span></div></li>
+            <li role="treeitem" aria-checked="true"><div class="node" style="--d:0"><span class="tw"></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Deleted Items</span><span class="ct num">7,702</span></div></li>
+            <li role="treeitem" aria-checked="false" aria-disabled="true"><div class="node dis" style="--d:0"><span class="tw"></span><span class="cb off-dis"></span><span class="nm">Calendar<span class="sub">Not converted · Calendar</span></span><span class="ct num">36</span></div></li>
+            <li role="treeitem" aria-checked="false" aria-disabled="true"><div class="node dis" style="--d:0"><span class="tw"></span><span class="cb off-dis"></span><span class="nm">Contacts<span class="sub">Not converted · Contacts</span></span><span class="ct num">0</span></div></li>
+          </ul>
+        </div>
+      </div>
+      <div class="pane">
+        <div class="panehead"><h2 class="num">Inbox <span class="muted" style="font-weight:400">1,204</span></h2><div class="note">Zimbra folder: Inbox</div><div class="note">Shows every message in this folder. Date and subject filters apply during conversion.</div></div>
+        <ul class="msgs scroll" role="listbox" aria-label="Messages in Inbox">
+          <li class="msg unread sel" role="option" aria-selected="true"><div class="l1"><span class="sr">Unread</span><span class="who">Rina Hartono</span><span class="when num">12 Mar 2024</span></div><div class="l2"><span class="subj">Quarterly report draft</span><svg class="i" aria-label="Has attachments" role="img"><use href="#i-clip"/></svg><span class="num">96 KB</span></div></li>
+          <li class="msg" role="option"><div class="l1"><span class="who">Budi Santoso</span><span class="when num">11 Mar 2024</span></div><div class="l2"><span class="subj">Re: Vendor list for April</span><span class="num">14 KB</span></div></li>
+          <li class="msg unread" role="option"><div class="l1"><span class="sr">Unread</span><span class="who">Sari Wulandari</span><span class="when num">11 Mar 2024</span></div><div class="l2"><span class="subj">Meeting notes 11 March</span><span class="num">9 KB</span></div></li>
+          <li class="msg" role="option"><div class="l1"><span class="who">(no sender)</span><span class="when num">8 Mar 2024</span></div><div class="l2"><span class="subj">(no subject)</span><span class="num">3 KB</span></div></li>
+          <li class="msg" role="option"><div class="l1"><span class="who">Admin Gedung</span><span class="when num">7 Mar 2024</span></div><div class="l2"><span class="subj">Parking access card renewal</span><svg class="i" aria-label="Has attachments" role="img"><use href="#i-clip"/></svg><span class="num">220 KB</span></div></li>
+          <li class="msg" role="option"><div class="l1"><span class="who">Dewi Kartika</span><span class="when muted">—</span></div><div class="l2"><span class="subj">Team lunch Friday</span><span class="num">6 KB</span></div></li>
+          <li class="msg" role="option"><div class="l1"><span class="who">Rina Hartono</span><span class="when num">5 Mar 2024</span></div><div class="l2"><span class="subj">Weekly sync agenda</span><span class="badge plain">Not converted</span></div></li>
+          <li class="msg" role="option"><div class="l1"><span class="who">Budi Santoso</span><span class="when num">4 Mar 2024</span></div><div class="l2"><span class="subj">Invoice 2024-031</span><svg class="i" aria-label="Has attachments" role="img"><use href="#i-clip"/></svg><span class="num">58 KB</span></div></li>
+        </ul>
+        <div class="pager"><span class="num">1–100 of 1,204</span><button class="iconbtn" aria-label="Previous page" disabled><svg class="i"><use href="#i-left"/></svg></button><button class="iconbtn" aria-label="Next page"><svg class="i"><use href="#i-right"/></svg></button></div>
+      </div>
+      <div class="pane">
+        <div class="scroll">
+          <div class="mhead">
+            <h2 id="message-heading">Quarterly report draft</h2>
+            <dl class="hdr">
+              <dt>From</dt><dd>Rina Hartono &lt;rina@example.invalid&gt;</dd>
+              <dt>To</dt><dd>Tim Keuangan &lt;keuangan@example.invalid&gt;</dd>
+              <dt>Cc</dt><dd>budi@example.invalid</dd>
+              <dt>Date</dt><dd class="num">12 Mar 2024, 09:14</dd>
+              <dt>Received</dt><dd class="num">12 Mar 2024, 09:15 <span class="badge plain" style="margin-left:6px">Unread</span></dd>
+            </dl>
+          </div>
+          <div class="mbody">
+            <div class="banner"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><div>External content is blocked. Images, fonts and links from the internet are not loaded, so the sender can't tell you opened this message.</div></div>
+            <div class="frame" role="document" aria-label="Message body">
+              <p style="margin:0 0 8px">Hi all,</p>
+              <p style="margin:0 0 8px">Attached is the first draft of the Q1 report. Please send comments by Thursday.</p>
+              <span class="ph"><svg class="i" aria-hidden="true"><use href="#i-img"/></svg>Inline image</span>
+              <p style="margin:8px 0 0">Thanks,<br>Rina</p>
+            </div>
+            <h3 style="margin-top:14px">Attachments (2)</h3>
+            <ul class="atts">
+              <li><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg><span class="an">report-q1-draft.xlsx</span><span class="muted num">48 KB</span></li>
+              <li><svg class="i" aria-hidden="true"><use href="#i-img"/></svg><span class="an">chart.png</span><span class="muted num">12 KB</span><span class="badge plain">Inline</span></li>
+            </ul>
+            <div class="disc"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg>Conversion notes (1)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer class="foot"><span class="hint">Checked folders are converted with their subfolders.</span><button class="btn">Back</button><button class="btn primary">Next</button></footer>
+</section>
+
+<!-- 3b. PREVIEW: non-email folder + ANSI -->
+<section class="screen app" id="s-preview-nonmail" data-step="2">
+  <main>
+    <div class="pvhead">
+      <h1 class="sr" tabindex="-1">Preview</h1>
+      <label class="sr" for="pvf2">Previewing file</label>
+      <select id="pvf2"><option>Kantor-lama.pst</option></select>
+      <div class="pvmeta num"><span>ANSI</span>·<span>812 MB</span>·<span>7,011 items</span></div>
+      <div class="pvsel num">9 of 9 folders selected · up to 6,930 items</div>
+    </div>
+    <div class="panes">
+      <div class="pane">
+        <div class="panehead"><h3>Folders</h3></div>
+        <div class="scroll">
+          <ul class="tree" role="tree" aria-label="Folders">
+            <li role="treeitem" aria-checked="true"><div class="node" style="--d:0"><span class="tw"><svg class="i"><use href="#i-right"/></svg></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Inbox</span><span class="ct num">3,120</span></div></li>
+            <li role="treeitem" aria-checked="true"><div class="node" style="--d:0"><span class="tw"></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Sent Items</span><span class="ct num">2,880</span></div></li>
+            <li role="treeitem" aria-checked="true"><div class="node" style="--d:0"><span class="tw"></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Deleted Items</span><span class="ct num">930</span></div></li>
+            <li role="treeitem" aria-checked="false" aria-disabled="true"><div class="node dis sel" style="--d:0"><span class="tw"></span><span class="cb off-dis"></span><span class="nm">Calendar<span class="sub">Not converted · Calendar</span></span><span class="ct num">81</span></div></li>
+            <li role="treeitem" aria-checked="false" aria-disabled="true"><div class="node dis" style="--d:0"><span class="tw"></span><span class="cb off-dis"></span><span class="nm">Arsip lama<span class="sub">Can't be read</span></span><span class="ct muted">—</span></div></li>
+          </ul>
+        </div>
+      </div>
+      <div class="pane">
+        <div class="panehead"><h2 class="num">Calendar <span class="muted" style="font-weight:400">81</span></h2><div class="note">Not converted. Calendar items are not part of this version.</div><div class="note">Shows every message in this folder. Date and subject filters apply during conversion.</div></div>
+        <div style="padding:10px 12px 0"><div class="banner" style="font-size:12.5px"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><div style="flex:1">This file uses the older ANSI format. Non-Latin text in this list may look garbled. The message view and the converted email are not affected.</div><button class="iconbtn" aria-label="Dismiss"><svg class="i"><use href="#i-x"/></svg></button></div></div>
+        <ul class="msgs scroll" role="listbox" aria-label="Messages in Calendar">
+          <li class="msg" role="option"><div class="l1"><span class="who">Sari Wulandari</span><span class="when num">2 Feb 2019</span></div><div class="l2"><span class="subj">Budget review</span><span class="badge plain">Not converted</span></div></li>
+          <li class="msg" role="option"><div class="l1"><span class="who">Sari Wulandari</span><span class="when num">28 Jan 2019</span></div><div class="l2"><span class="subj">Rapat bulanan</span><span class="badge plain">Not converted</span></div></li>
+          <li class="msg" role="option"><div class="l1"><span class="who">Budi Santoso</span><span class="when num">21 Jan 2019</span></div><div class="l2"><span class="subj">Training day</span><span class="badge plain">Not converted</span></div></li>
+        </ul>
+        <div class="pager"><span class="num">1–81 of 81</span><button class="iconbtn" aria-label="Previous page" disabled><svg class="i"><use href="#i-left"/></svg></button><button class="iconbtn" aria-label="Next page" disabled><svg class="i"><use href="#i-right"/></svg></button></div>
+      </div>
+      <div class="pane"><div class="empty">Select a message to read it.</div></div>
+    </div>
+  </main>
+  <footer class="foot"><span class="hint">Checked folders are converted with their subfolders.</span><button class="btn">Back</button><button class="btn primary">Next</button></footer>
+</section>
+
+<!-- 3c. PREVIEW: loading -->
+<section class="screen app" id="s-preview-loading" data-step="2">
+  <main>
+    <div class="pvhead">
+      <h1 class="sr" tabindex="-1">Preview</h1>
+      <label class="sr" for="pvf3">Previewing file</label>
+      <select id="pvf3"><option>Proyek.pst</option></select>
+      <div class="pvmeta num"><span>Unicode</span>·<span>96 MB</span>·<span>1,204 items</span></div>
+      <div class="pvsel num">3 of 3 folders selected · up to 1,204 items</div>
+    </div>
+    <div class="panes">
+      <div class="pane">
+        <div class="panehead"><h3>Folders</h3></div>
+        <div class="scroll"><ul class="tree" role="tree" aria-label="Folders">
+          <li role="treeitem" aria-checked="true"><div class="node sel" style="--d:0"><span class="tw"></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Inbox</span><span class="ct num">1,020</span></div></li>
+          <li role="treeitem" aria-checked="true"><div class="node" style="--d:0"><span class="tw"></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Sent Items</span><span class="ct num">184</span></div></li>
+          <li role="treeitem" aria-checked="true"><div class="node" style="--d:0"><span class="tw"></span><span class="cb on"><svg class="i"><use href="#i-check"/></svg></span><span class="nm">Arsip Kosong</span><span class="ct num">0</span></div></li>
+        </ul></div>
+      </div>
+      <div class="pane" aria-busy="true">
+        <div class="panehead"><h2 class="num">Inbox <span class="muted" style="font-weight:400">1,020</span></h2><div class="note">Zimbra folder: Inbox</div><div class="note">Shows every message in this folder. Date and subject filters apply during conversion.</div></div>
+        <div style="padding:12px 14px" class="muted"><span class="spin" aria-hidden="true"></span> Loading messages…
+          <div style="margin-top:12px"><div class="skel" style="width:70%"></div><div class="skel" style="width:90%"></div><div class="skel" style="width:60%;margin-top:16px"></div><div class="skel" style="width:85%"></div><div class="skel" style="width:65%;margin-top:16px"></div><div class="skel" style="width:80%"></div></div>
+        </div>
+      </div>
+      <div class="pane" aria-busy="true"><div class="empty"><div><span class="spin" aria-hidden="true"></span> Loading message…</div></div></div>
+    </div>
+  </main>
+  <footer class="foot"><span class="hint">Checked folders are converted with their subfolders.</span><button class="btn">Back</button><button class="btn primary">Next</button></footer>
+</section>
+
+<!-- 4. OPTIONS -->
+<section class="screen app" id="s-options" data-step="3">
+  <main>
+    <div class="pad" style="padding:18px 28px 0"><h1 tabindex="-1">Options</h1></div>
+    <div class="opts">
+      <div>
+        <div class="box">
+          <h2>Destination</h2>
+          <label class="lbl" for="dst">Save .tgz files to</label>
+          <div class="field"><div class="input ro" id="dst">D:\Export\Zimbra</div><button class="btn">Choose…</button></div>
+          <div class="banner warn" style="margin-top:10px;font-size:13px"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><div><b>Already in this folder: Arsip-2023.tgz</b>These files will fail unless you replace the existing ones.</div></div>
+          <label class="check"><span class="cb"></span>Replace existing files</label>
+        </div>
+        <div class="box" role="radiogroup" aria-labelledby="fmt">
+          <h2 id="fmt">Output format</h2>
+          <div class="radio on"><span class="rd on"></span><div><div style="font-weight:600">Email with Zimbra metadata (recommended)</div><div class="help">Keeps read and unread status, flags, drafts and empty folders. Importing the same file again does not create duplicates. Tested with Zimbra 10.1.</div></div></div>
+          <div class="radio"><span class="rd"></span><div><div style="font-weight:600">Email only (.eml)</div><div class="help">Use this only if your Zimbra server rejects the recommended format. All email arrives as read, flags and drafts are lost, empty folders are not created, and importing the file twice creates duplicates.</div></div></div>
+        </div>
+      </div>
+      <div>
+        <div class="box">
+          <h2>Filters (all files)</h2>
+          <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="padding:0">Received between</legend>
+            <div class="dates">
+              <div><label class="help" style="margin:0 0 3px;display:block" for="df">From</label><div class="input num" id="df">2023-01-01 <svg class="i muted" aria-hidden="true"><use href="#i-cal"/></svg></div></div>
+              <div><label class="help" style="margin:0 0 3px;display:block" for="dt">To</label><div class="input num" id="dt">2023-12-31 <svg class="i muted" aria-hidden="true"><use href="#i-cal"/></svg></div></div>
+            </div>
+            <div class="help">Both dates are included. Leave a date empty for no limit.</div>
+          </fieldset>
+          <label class="lbl" style="margin-top:14px" for="subj">Subject contains</label>
+          <div class="tokens" id="subj"><span class="tok">invoice<button aria-label="Remove keyword invoice"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></span><span class="tok">kontrak<button aria-label="Remove keyword kontrak"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></span><span class="ph">Type a word and press Enter</span></div>
+          <div class="help">Converts messages whose subject contains any of these words. Not case-sensitive.</div>
+          <button class="btn ghost sm" style="margin-top:6px;margin-left:-8px">Clear filters</button>
+        </div>
+        <div class="box">
+          <h2>What will be converted</h2>
+          <table class="sum">
+            <tr><td>Arsip-2023.pst</td><td class="muted num">12 of 14 folders</td><td class="r num">up to 18,204 items</td></tr>
+            <tr><td>Kantor-lama.pst</td><td class="muted num">9 of 9 folders</td><td class="r num">up to 6,930 items</td></tr>
+            <tr><td>Proyek.pst</td><td class="muted num">3 of 3 folders</td><td class="r num">up to 1,204 items</td></tr>
+            <tr class="tot"><td>Total</td><td></td><td class="r num">up to 26,338 items</td></tr>
+          </table>
+          <p class="help" style="margin-top:8px">Date and subject filters are applied during conversion, so the final count can be lower.</p>
+          <p class="help">Not converted: Kalender.pst (no email), Rusak.pst (can't be read)</p>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer class="foot"><span class="hint"></span><button class="btn">Back</button><button class="btn primary">Start conversion</button></footer>
+</section>
+
+<!-- 5. CONVERTING -->
+<section class="screen app" id="s-converting" data-step="4" data-locked>
+  <main>
+    <div class="conv">
+      <h1 tabindex="-1">Converting 2 of 3 files</h1>
+      <div class="bar big" role="progressbar" aria-label="All files" aria-valuemin="0" aria-valuemax="26338" aria-valuenow="9812" aria-valuetext="9,812 of 26,338 items"><i style="width:37%"></i></div>
+      <div class="muted num">9,812 of 26,338 items · 4 min 12 s elapsed</div>
+      <div class="curjob">
+        <h2>Kantor-lama.pst</h2>
+        <div class="muted" style="margin-top:4px">Folder: Inbox/Proyek</div>
+        <div class="bar" role="progressbar" aria-label="Kantor-lama.pst" aria-valuemin="0" aria-valuemax="6930" aria-valuenow="2410" aria-valuetext="2,410 of 6,930 items"><i style="width:35%"></i></div>
+        <div class="muted num">2,410 of 6,930 items</div>
+      </div>
+      <ul class="plist">
+        <li><span class="pn">Arsip-2023.pst</span><span class="st ok"><svg class="i" aria-hidden="true"><use href="#i-ok"/></svg>Done · 7,402 written · 0 failed</span></li>
+        <li><span class="pn">Kantor-lama.pst</span><span class="st"><span class="spin" aria-hidden="true"></span>Converting</span></li>
+        <li><span class="pn">Proyek.pst</span><span class="st muted"><svg class="i" aria-hidden="true"><use href="#i-wait"/></svg>Waiting</span></li>
+      </ul>
+    </div>
+  </main>
+  <footer class="foot"><span class="hint">Keep the app open until the conversion ends.</span><button class="btn">Cancel conversion</button></footer>
+</section>
+
+<!-- 5b. CONFIRM CLOSE -->
+<section class="screen app" id="s-confirm-close" data-step="4" data-locked>
+  <main>
+    <div class="conv" aria-hidden="true">
+      <h1>Converting 2 of 3 files</h1>
+      <div class="bar big"><i style="width:37%"></i></div>
+      <div class="muted num">9,812 of 26,338 items · 4 min 12 s elapsed</div>
+      <div class="curjob"><h2>Kantor-lama.pst</h2><div class="muted" style="margin-top:4px">Folder: Inbox/Proyek</div><div class="bar"><i style="width:35%"></i></div><div class="muted num">2,410 of 6,930 items</div></div>
+      <ul class="plist">
+        <li><span class="pn">Arsip-2023.pst</span><span class="st ok"><svg class="i"><use href="#i-ok"/></svg>Done · 7,402 written · 0 failed</span></li>
+        <li><span class="pn">Kantor-lama.pst</span><span class="st"><span class="spin"></span>Converting</span></li>
+        <li><span class="pn">Proyek.pst</span><span class="st muted"><svg class="i"><use href="#i-wait"/></svg>Waiting</span></li>
+      </ul>
+    </div>
+  </main>
+  <footer class="foot" aria-hidden="true"><span class="hint">Keep the app open until the conversion ends.</span><button class="btn" tabindex="-1">Cancel conversion</button></footer>
+  <div class="scrim">
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dq-t" aria-describedby="dq-b">
+      <h2 id="dq-t">Quit while converting?</h2>
+      <p id="dq-b">The conversion will be cancelled. Kantor-lama.pst is being converted now and will not be saved. Files that already finished stay in the destination folder.</p>
+      <div class="acts"><button class="btn danger">Cancel and quit</button><button class="btn primary" autofocus>Keep converting</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. RESULTS -->
+<section class="screen app" id="s-results" data-step="5">
+  <main>
+    <div class="res">
+      <div class="left">
+        <div class="rhead"><span class="st warn"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg></span><h1 tabindex="-1">Conversion finished with problems</h1></div>
+        <div class="dest num">2 converted, 1 failed, 0 not started. Saved to D:\Export\Zimbra <button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Open destination folder</button></div>
+        <div class="pcard">
+          <div class="t"><span class="st ok"><svg class="i" aria-hidden="true"><use href="#i-ok"/></svg><span class="sr">Done</span></span><span class="nm">Arsip-2023.pst → Arsip-2023.tgz</span><button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-log"/></svg>Open log</button></div>
+          <div class="stats num"><div><b>7,402</b><span class="k">Written</span></div><div><b>10,790</b><span class="k">Skipped by filter</span></div><div><b>48</b><span class="k">Not email</span></div><div><b>0</b><span class="k">Failed</span></div><div><b>6 min 02 s</b><span class="k">Took</span></div></div>
+          <div class="disc"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg>Folders (12)</div>
+        </div>
+        <div class="pcard">
+          <div class="t"><span class="st warn"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span class="sr">Done with failures</span></span><span class="nm">Kantor-lama.pst → Kantor-lama.tgz</span><button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-log"/></svg>Open log</button></div>
+          <div class="stats num"><div><b>2,095</b><span class="k">Written</span></div><div><b>4,816</b><span class="k">Skipped by filter</span></div><div><b>81</b><span class="k">Not email</span></div><div><b>19</b><span class="k">Failed</span></div><div><b>2 min 47 s</b><span class="k">Took</span></div></div>
+          <p class="st warn" style="margin:8px 0 0;font-size:13px">19 items couldn't be converted. The log lists each one with the reason.</p>
+        </div>
+        <div class="pcard">
+          <div class="t"><span class="st err"><svg class="i" aria-hidden="true"><use href="#i-err"/></svg></span><span class="nm">Proyek.pst</span></div>
+          <p class="st err" style="margin:6px 0 0;font-size:13px">Failed: Proyek.tgz already exists in the destination folder.</p>
+        </div>
+      </div>
+      <aside class="guide" aria-labelledby="ig">
+        <h2 id="ig">Import into Zimbra</h2>
+        <ol>
+          <li>Copy the .tgz file to a computer that can reach your Zimbra server.</li>
+          <li>On the Zimbra server, import it into the mailbox as the zimbra user. Replace user@example.invalid with that mailbox and the path with the file's location.
+            <pre class="code">zmmailbox -z -m user@example.invalid postRestURL "//?fmt=tgz&amp;resolve=skip" "/path/Arsip-2023.tgz"</pre>
+            <button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy command</button>
+            <div class="help">The same import works over REST: POST the file to /home/&lt;account&gt;/?fmt=tgz&amp;resolve=skip.</div></li>
+          <li>Zimbra doesn't report skipped messages. After the import, compare each folder's message count in Zimbra with the log.</li>
+        </ol>
+        <div class="banner warn gnote"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><div>Large files haven't been tested yet. A long import can hit upload or time limits on the server or on a proxy in front of it.</div></div>
+        <p class="help gnote">If an import stops partway, run it again. Messages already imported are skipped.</p>
+      </aside>
+    </div>
+  </main>
+  <footer class="foot"><span class="hint"></span><button class="btn">Start over</button></footer>
+</section>
+
+<!-- 6b. RESULTS: stopped (disk full) -->
+<section class="screen app" id="s-results-stopped" data-step="5">
+  <main>
+    <div class="res">
+      <div class="left">
+        <div class="rhead"><span class="st err"><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg></span><h1 tabindex="-1">Conversion stopped</h1></div>
+        <div class="banner err" style="margin-top:10px"><svg class="i" aria-hidden="true"><use href="#i-err"/></svg><div><b>The destination drive is full. Free up space or choose another folder.</b>YubinShift couldn't write to the destination folder, so the remaining files were not converted.</div></div>
+        <div class="dest num">1 converted, 1 failed, 1 not started. Saved to D:\Export\Zimbra <button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Open destination folder</button></div>
+        <div class="pcard">
+          <div class="t"><span class="st ok"><svg class="i" aria-hidden="true"><use href="#i-ok"/></svg><span class="sr">Done</span></span><span class="nm">Arsip-2023.pst → Arsip-2023.tgz</span><button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-log"/></svg>Open log</button></div>
+          <div class="stats num"><div><b>18,192</b><span class="k">Written</span></div><div><b>0</b><span class="k">Skipped by filter</span></div><div><b>48</b><span class="k">Not email</span></div><div><b>0</b><span class="k">Failed</span></div><div><b>14 min 31 s</b><span class="k">Took</span></div></div>
+        </div>
+        <div class="pcard">
+          <div class="t"><span class="st err"><svg class="i" aria-hidden="true"><use href="#i-err"/></svg></span><span class="nm">Kantor-lama.pst</span></div>
+          <p class="st err" style="margin:6px 0 0;font-size:13px">Failed: The destination drive is full. Free up space or choose another folder.</p>
+        </div>
+        <div class="pcard">
+          <div class="t"><span class="st muted"><svg class="i" aria-hidden="true"><use href="#i-wait"/></svg></span><span class="nm">Proyek.pst</span><span class="muted">Not started</span></div>
+        </div>
+      </div>
+      <aside class="guide" aria-labelledby="ig2">
+        <h2 id="ig2">Import into Zimbra</h2>
+        <ol>
+          <li>Copy the .tgz file to a computer that can reach your Zimbra server.</li>
+          <li>On the Zimbra server, import it into the mailbox as the zimbra user. Replace user@example.invalid with that mailbox and the path with the file's location.
+            <pre class="code">zmmailbox -z -m user@example.invalid postRestURL "//?fmt=tgz&amp;resolve=skip" "/path/Arsip-2023.tgz"</pre>
+            <button class="btn sm"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy command</button></li>
+          <li>Zimbra doesn't report skipped messages. After the import, compare each folder's message count in Zimbra with the log.</li>
+        </ol>
+        <div class="banner warn gnote"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><div>Large files haven't been tested yet. A long import can hit upload or time limits on the server or on a proxy in front of it.</div></div>
+      </aside>
+    </div>
+  </main>
+  <footer class="foot"><span class="hint"></span><button class="btn">Start over</button></footer>
+</section>
+
+<script>
+(function(){
+  var q = new URLSearchParams(location.search);
+  var t = q.get('theme');
+  if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+  var names = ['Files','Preview','Options','Convert','Results'];
+  var tpl = document.getElementById('tpl-top');
+  document.querySelectorAll('.screen').forEach(function(s){
+    var step = +s.dataset.step, locked = s.hasAttribute('data-locked');
+    var top = tpl.content.cloneNode(true);
+    var ol = top.querySelector('[data-steps]');
+    if (locked) ol.classList.add('locked');
+    names.forEach(function(n, i){
+      var li = document.createElement('li'), k = i + 1, el;
+      if (k < step && !locked) { el = document.createElement('button'); el.type = 'button'; el.className = 'step done'; }
+      else { el = document.createElement('span'); el.className = 'step' + (k < step ? ' done' : '') + (k === step ? ' cur' : ''); }
+      if (k === step) el.setAttribute('aria-current', 'step');
+      el.innerHTML = '<span class="n" aria-hidden="true">' + (k < step ? '\u2713' : k) + '</span>' + n;
+      li.appendChild(el); ol.appendChild(li);
+    });
+    s.insertBefore(top, s.firstChild);
+  });
+  function show(){
+    var id = location.hash.slice(1), s = id && document.getElementById('s-' + id);
+    document.querySelectorAll('.screen').forEach(function(x){ x.classList.remove('on'); });
+    document.getElementById('index').hidden = !!s;
+    if (s) s.classList.add('on');
+  }
+  window.addEventListener('hashchange', show); show();
+})();
+</script>
+</body>
+</html>

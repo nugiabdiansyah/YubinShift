@@ -655,6 +655,155 @@ fn folder_ids_are_refused_in_folder_mode() {
     assert_eq!(ok[0].1.as_ref().expect("job").total_written(), 1);
 }
 
+#[test]
+fn exact_selection_converts_only_the_chosen_folders_without_subfolders() {
+    let e = env(false);
+    let inbox = id_of(&e.pst, "Inbox");
+    let mut started = 0;
+    let r = convert_pst(
+        &e.pst,
+        &e.out,
+        &ConvertOptions {
+            filter: Filter {
+                // Induk ya, Proyek 2026 tidak (tidak diberikan), folder bernama panjang ya.
+                folders_exact: vec![inbox, id_of(&e.pst, &format!("Inbox/{LONG}"))],
+                ..Filter::default()
+            },
+            ..ConvertOptions::default()
+        },
+        &mut |p| {
+            if let Progress::Started { total_items, .. } = p {
+                started = *total_items;
+            }
+        },
+        &AtomicBool::new(false),
+    )
+    .expect("convert");
+    let a = read_tgz(&e.out.join("fixture.tgz"));
+    assert_eq!(
+        folders_with_eml(&a),
+        BTreeSet::from(["Inbox".to_string(), format!("Inbox/{LONG}")])
+    );
+    assert!(
+        a.entries
+            .iter()
+            .all(|x| !x.name.starts_with("Inbox/Proyek 2026")),
+        "subfolder yang tidak dipilih tidak ditulis"
+    );
+    assert_eq!(started, 9 + 1, "total_items menghitung folder persis");
+    assert_eq!(r.total_written(), 10);
+    assert_eq!(stat(&r, "Inbox/Proyek 2026").skipped_filter, 1);
+    assert_eq!(stat(&r, "Inbox/Proyek 2026").read, 0);
+    assert_accounting(&r);
+    let log = std::fs::read_to_string(e.out.join("fixture.log")).expect("log");
+    assert!(
+        log.contains("Filter   : folder dipilih 0, dipilih persis 2, dikecualikan 0"),
+        "{log}"
+    );
+}
+
+#[test]
+fn exact_selection_unions_with_recursive_and_exclusion_wins() {
+    let e = env(false);
+    let inbox = id_of(&e.pst, "Inbox");
+    let proyek = id_of(&e.pst, "Inbox/Proyek 2026");
+    let sent = id_of(&e.pst, "Sent");
+    let (r, a) = ok(
+        &e,
+        Filter {
+            folders: vec![inbox],
+            folders_exact: vec![sent],
+            exclude_folders: vec![proyek],
+            ..Filter::default()
+        },
+    );
+    assert_eq!(
+        folders_with_eml(&a),
+        BTreeSet::from([
+            "Inbox".to_string(),
+            format!("Inbox/{LONG}"),
+            "Sent".to_string()
+        ])
+    );
+    assert_accounting(&r);
+    // Pengecualian menang atas pilihan persis.
+    let e2 = env(false);
+    let (_, a2) = ok(
+        &e2,
+        Filter {
+            folders_exact: vec![sent, proyek],
+            exclude_folders: vec![proyek],
+            ..Filter::default()
+        },
+    );
+    assert_eq!(folders_with_eml(&a2), BTreeSet::from(["Sent".to_string()]));
+}
+
+#[test]
+fn exact_selected_folder_without_messages_still_gets_a_folder_meta() {
+    let e = env(false);
+    let kosong = id_of(&e.pst, "Parent Kosong");
+    let proyek = id_of(&e.pst, "Inbox/Proyek 2026");
+    let (r, a) = ok(
+        &e,
+        Filter {
+            folders_exact: vec![kosong, proyek],
+            // Semua pesan Proyek 2026 tersaring, folder tetap dibuat lewat .meta.
+            subjects: vec!["tidak-ada-yang-cocok".into()],
+            ..Filter::default()
+        },
+    );
+    assert!(a.emls_by_folder().is_empty());
+    assert!(a.get("Parent Kosong.meta").is_some());
+    assert!(a.get("Inbox/Proyek 2026.meta").is_some());
+    assert!(
+        a.entries
+            .iter()
+            .all(|x| !x.name.starts_with("Parent Kosong/")),
+        "anak yang tidak dipilih tidak ikut"
+    );
+    assert_eq!(r.empty_folder_metas, 2);
+    assert_eq!(stat(&r, "Inbox/Proyek 2026").skipped_filter, 1);
+    assert_accounting(&r);
+}
+
+#[test]
+fn unknown_exact_folder_fails_before_any_file_is_written() {
+    let e = env(false);
+    let r = run(
+        &e,
+        Filter {
+            folders_exact: vec![0x7FFF_FFE2],
+            ..Filter::default()
+        },
+    );
+    assert!(matches!(r, Err(Error::UnknownFolder(0x7FFF_FFE2))), "{r:?}");
+    assert!(!e.out.exists());
+}
+
+#[test]
+fn exact_selection_is_rejected_in_folder_mode() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("in");
+    std::fs::create_dir_all(&src).expect("mkdir");
+    synthetic::build(&src.join("a.pst")).expect("fixture");
+    let r = convert_folder(
+        &src,
+        &dir.path().join("out"),
+        &ConvertOptions {
+            filter: Filter {
+                folders_exact: vec![1],
+                ..Filter::default()
+            },
+            ..ConvertOptions::default()
+        },
+        &mut |_| {},
+        &AtomicBool::new(false),
+    );
+    assert!(matches!(r, Err(Error::FolderFilterInBatch)));
+    assert!(!dir.path().join("out").exists());
+}
+
 // ---- filter tanggal -------------------------------------------------------------------------
 
 fn day_start(day: i64) -> i64 {
@@ -816,6 +965,7 @@ fn filters_combine_with_and() {
         &e,
         Filter {
             folders: vec![id_of(&e.pst, "Laporan Harian")],
+            folders_exact: Vec::new(),
             exclude_folders: vec![id_of(&e.pst, "Laporan Harian/Arsip")],
             since: Some(day_start(0)),
             until: Some(day_start(60)),

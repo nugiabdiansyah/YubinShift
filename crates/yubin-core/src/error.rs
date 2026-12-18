@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use crate::log::JobReport;
+use std::{io, path::PathBuf};
 
 /// Error fatal sebuah job. Kegagalan satu item bukan `Error`: item itu dicatat di log job.
 #[derive(Debug, thiserror::Error)]
@@ -42,8 +43,36 @@ pub enum Error {
     Panicked,
     #[error("kesalahan internal: {0}")]
     Internal(String),
+    /// Job dibatalkan; membawa laporan sampai titik batal. `Display` tidak memuat isi laporan.
     #[error("job dibatalkan")]
-    Cancelled,
+    Cancelled(Box<JobReport>),
+}
+
+impl Error {
+    /// Kode `snake_case` yang stabil untuk setiap varian, untuk dipetakan UI ke teks terjemahan.
+    /// Kode tidak berubah antar-versi; varian baru mendapat kode baru.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Open { .. } => "open",
+            Self::NotPst { .. } => "not_pst",
+            Self::Pst(_) => "pst",
+            Self::Write { source, .. } if source.kind() == io::ErrorKind::StorageFull => {
+                "storage_full"
+            }
+            Self::Write { .. } => "write",
+            Self::OutputExists(_) => "output_exists",
+            Self::NoPstFound(_) => "no_pst_found",
+            Self::UnknownFolder(_) => "unknown_folder",
+            Self::UnknownMessage(_) => "unknown_message",
+            Self::InvalidRequest(_) => "invalid_request",
+            Self::FolderFilterInBatch => "folder_filter_in_batch",
+            Self::Item(_) => "item",
+            Self::SessionClosed => "session_closed",
+            Self::Panicked => "panicked",
+            Self::Internal(_) => "internal",
+            Self::Cancelled(_) => "cancelled",
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -55,7 +84,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// error di dalam `io::Error`, yang dipotong di tanda kutip pertama (awal string atau field
 /// string); token pertama dipakai hanya bila diawali huruf besar ASCII (nama varian enum yang
 /// didefinisikan kode, bukan data), token berikutnya hanya bila seluruhnya digit dan berurutan.
-pub fn io_error_kind(e: &std::io::Error) -> String {
+pub fn io_error_kind(e: &io::Error) -> String {
     let mut out = format!("{:?}", e.kind());
     let Some(inner) = e.get_ref() else {
         return out;
@@ -87,7 +116,6 @@ pub fn io_error_kind(e: &std::io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io;
 
     #[derive(Debug)]
     #[allow(dead_code)]
@@ -153,6 +181,88 @@ mod tests {
         // Nama diawali huruf kecil bukan nama varian: hanya kind.
         let lower = io::Error::new(io::ErrorKind::InvalidData, "rahasia");
         assert_eq!(io_error_kind(&lower), "InvalidData");
+    }
+
+    fn report() -> JobReport {
+        JobReport {
+            app_version: "0".into(),
+            source_name: "x.pst".into(),
+            source_bytes: 0,
+            output_name: "x.tgz".into(),
+            format: "unicode".into(),
+            password_protected: false,
+            meta: true,
+            filter: None,
+            status: crate::log::JobStatus::Cancelled,
+            duration_ms: 0,
+            folders: Vec::new(),
+            empty_folder_metas: 0,
+            skipped_folders: Vec::new(),
+            failures: Vec::new(),
+            failures_truncated: 0,
+            log_written: false,
+        }
+    }
+
+    #[test]
+    fn every_variant_has_its_stable_code() {
+        let p = || PathBuf::from("x");
+        let cases: Vec<(Error, &str)> = vec![
+            (
+                Error::Open {
+                    path: p(),
+                    source: io::Error::from(io::ErrorKind::NotFound),
+                },
+                "open",
+            ),
+            (
+                Error::NotPst {
+                    path: p(),
+                    reason: "r",
+                },
+                "not_pst",
+            ),
+            (Error::Pst("x".into()), "pst"),
+            (
+                Error::Write {
+                    path: p(),
+                    source: io::Error::from(io::ErrorKind::PermissionDenied),
+                },
+                "write",
+            ),
+            (
+                Error::Write {
+                    path: p(),
+                    source: io::Error::from(io::ErrorKind::StorageFull),
+                },
+                "storage_full",
+            ),
+            (Error::OutputExists(p()), "output_exists"),
+            (Error::NoPstFound(p()), "no_pst_found"),
+            (Error::UnknownFolder(1), "unknown_folder"),
+            (Error::UnknownMessage(1), "unknown_message"),
+            (Error::InvalidRequest("x"), "invalid_request"),
+            (Error::FolderFilterInBatch, "folder_filter_in_batch"),
+            (Error::Item("x".into()), "item"),
+            (Error::SessionClosed, "session_closed"),
+            (Error::Panicked, "panicked"),
+            (Error::Internal("x".into()), "internal"),
+            (Error::Cancelled(Box::new(report())), "cancelled"),
+        ];
+        for (e, code) in &cases {
+            assert_eq!(e.code(), *code, "{e}");
+            assert!(
+                code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn cancelled_display_has_no_report_content() {
+        let mut r = report();
+        r.source_name = "rahasia-alice@example.test.pst".into();
+        assert_eq!(Error::Cancelled(Box::new(r)).to_string(), "job dibatalkan");
     }
 
     #[test]

@@ -33,17 +33,45 @@ pub struct FolderStat {
     pub notes: BTreeMap<String, u64>,
 }
 
+/// Sumber sebuah kegagalan, untuk UI. Diturunkan dari jalur kode yang mencatatnya.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureKind {
+    /// Folder atau item tidak bisa dibaca dari PST.
+    Read,
+    /// Item terbaca, tetapi `.eml` atau `.meta`-nya gagal disusun.
+    Build,
+    /// Panic di parser atau penyusun MIME; item dilewati.
+    Panic,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Failure {
     pub folder: String,
     /// NID item; `None` bila yang gagal folder.
     pub item: Option<u32>,
+    pub kind: FailureKind,
+    /// Teks Indonesia untuk log; UI memakai `kind`.
     pub reason: String,
+}
+
+/// Mengapa sebuah folder dilewati.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SkippedKind {
+    /// Bukan folder email (kalender, kontak, ...).
+    NonMail,
+    /// Folder tidak bisa dibuka.
+    Unreadable,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SkippedFolder {
     pub folder: String,
+    pub kind: SkippedKind,
+    /// `PR_CONTAINER_CLASS` folder; hanya untuk `non_mail`.
+    pub container_class: Option<String>,
+    /// Teks Indonesia untuk log; UI memakai `kind`.
     pub reason: String,
 }
 
@@ -67,6 +95,9 @@ pub struct JobReport {
     /// Kegagalan yang tidak dirinci karena `failures` sudah mencapai `MAX_FAILURE_DETAILS`.
     /// Jumlah per folder (`FolderStat::failed`) tetap penuh.
     pub failures_truncated: u64,
+    /// `true` hanya bila `<nama>.log` untuk job ini benar-benar ditulis. Pada job batal bernilai
+    /// `false` bila log dilewati (ada `.tgz` lama) atau penulisannya gagal.
+    pub log_written: bool,
 }
 
 /// Batas rincian kegagalan di log, supaya memori log tetap terbatas pada PST yang hampir semua
@@ -224,6 +255,7 @@ mod tests {
             skipped_folders: Vec::new(),
             failures: Vec::new(),
             failures_truncated: 0,
+            log_written: false,
         }
     }
 
@@ -235,6 +267,7 @@ mod tests {
             r.push_failure(Failure {
                 folder: "Inbox".into(),
                 item: Some(i as u32),
+                kind: FailureKind::Read,
                 reason: "InvalidData".into(),
             });
         }
@@ -248,11 +281,36 @@ mod tests {
     }
 
     #[test]
+    fn kinds_serialize_as_snake_case() {
+        let f = Failure {
+            folder: "Inbox".into(),
+            item: Some(1),
+            kind: FailureKind::Panic,
+            reason: "x".into(),
+        };
+        assert_eq!(serde_json::to_value(&f).expect("json")["kind"], "panic");
+        let s = SkippedFolder {
+            folder: "Kalender".into(),
+            kind: SkippedKind::NonMail,
+            container_class: Some("IPF.Appointment".into()),
+            reason: "x".into(),
+        };
+        let v = serde_json::to_value(&s).expect("json");
+        assert_eq!(v["kind"], "non_mail");
+        assert_eq!(v["container_class"], "IPF.Appointment");
+        let b = serde_json::to_value(FailureKind::Build).expect("json");
+        assert_eq!(b, "build");
+        let u = serde_json::to_value(SkippedKind::Unreadable).expect("json");
+        assert_eq!(u, "unreadable");
+    }
+
+    #[test]
     fn no_summary_line_below_the_cap() {
         let mut r = report();
         r.push_failure(Failure {
             folder: "Inbox".into(),
             item: None,
+            kind: FailureKind::Read,
             reason: "X".into(),
         });
         assert_eq!(r.failures_truncated, 0);

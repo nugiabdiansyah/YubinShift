@@ -36,6 +36,24 @@ Aturan arsitektur:
   tidak dibuka), tanggal dan subjek dievaluasi setelah properti pesan dibaca dan sebelum lampiran dibaca. Tanggal
   memakai `mime::meta_date_unix`, sumber yang sama dengan `date`/`mtime` `.meta`. Per folder di log:
   `ditulis + dilewati (di luar lingkup) + dilewati (filter) + gagal = item_count`.
+- Seleksi folder persis: `Filter::folders_exact` memilih folder itu sendiri tanpa subfolder, digabung (union) dengan
+  `folders` (rekursif); `exclude_folders` tetap menang atas keduanya. Tanpa `folders` dan `folders_exact`, semua folder
+  terpilih. `folders` tidak boleh diubah menjadi non-rekursif (kontrak CLI `--folder`). Folder terpilih yang tidak
+  menulis pesan tetap mendapat `.meta` folder, dan `Progress::Started.total_items` menghitungnya.
+- `ConvertOptions::output_stem`: pengganti `output_stem(input)` untuk `<stem>.tgz`/`<stem>.log`. Ditolak `Error::InvalidRequest`
+  di semua platform: kosong, `.`/`..`, `/`, `\`, karakter kontrol, `< > : " | ? *` (`:` membuat path drive-relatif
+  Windows yang mengganti folder tujuan), dan nama perangkat Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`,
+  `LPT1`-`LPT9`, `COM¹`-`COM³`, `LPT¹`-`LPT³` (superskrip), tidak peka huruf besar/kecil, juga bila diikuti `.`). Hanya untuk `convert_pst`; `convert_folder`
+  menolaknya (sufiks `-2` tetap diberikan sendiri).
+- Batal mengembalikan `Err(Error::Cancelled(Box<JobReport>))` (bukan `Ok`, supaya pemanggil yang hanya memeriksa `Ok`
+  tidak menganggapnya sukses). `status = Cancelled`; `JobReport::log_written` bernilai `true` hanya bila `<stem>.log`
+  job ini benar-benar ditulis: pada job batal `false` bila dilewati karena `.tgz` lama ada atau penulisannya gagal.
+  `Display` `Cancelled` tidak memuat isi laporan.
+- `SkippedFolder.kind` (`non_mail`/`unreadable`) dengan `container_class` untuk `non_mail`, dan `Failure.kind`
+  (`read`/`build`/`panic`) diserialisasi `snake_case`; `reason` berbahasa Indonesia tetap untuk log. Tidak ada isi email
+  di field ini.
+- `Error::code()` memberi kode `snake_case` yang stabil per varian (UI memetakannya ke key i18n). `Write` dengan
+  `io::ErrorKind::StorageFull` menjadi `storage_full`. Varian baru wajib mendapat kode baru; kode lama tidak diubah.
 - Tipe publik hasil preview/inspect `derive(Serialize)` dengan field `snake_case` dan waktu epoch UTC detik: UI memakai
   bentuk JSON itu apa adanya.
 - API `convert` menerima callback progress dan `&AtomicBool` pembatal. Jangan mengubah bentuknya tanpa alasan:
@@ -58,12 +76,13 @@ cargo run -p yubin-cli -- inspect <file.pst> [--json]          # memuat id dan z
 cargo run -p yubin-cli -- list <file.pst> --folder <id> [--offset N] [--limit N] [--json]
 cargo run -p yubin-cli -- show <file.pst> <message-id> [--json]
 cargo run -p yubin-cli -- convert <file.pst|folder> --out <dir> [--no-meta] [--overwrite] [-q] \
-    [--folder <id>]... [--exclude-folder <id>]... [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--subject <teks>]...
+    [--folder <id>]... [--only-folder <id>]... [--exclude-folder <id>]... [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--subject <teks>]...
 ```
 
 `list` dan `show` hanya untuk dibaca lokal: keluarannya memuat isi email dan tidak boleh ditempel ke issue atau PR.
-Flag filter `convert`: `--folder`/`--exclude-folder` (ID dari `inspect --json`, subfolder ikut, pengecualian menang,
-hanya untuk satu file `.pst`, ditolak pada input direktori); `--since` inklusif dan `--until` eksklusif, keduanya
+Flag filter `convert`: `--folder`/`--only-folder`/`--exclude-folder` (ID dari `inspect --json`; `--folder` dengan
+subfolder, `--only-folder` hanya folder itu sendiri tanpa subfolder, pengecualian menang, hanya untuk satu file `.pst`,
+ditolak pada input direktori); `--since` inklusif dan `--until` eksklusif, keduanya
 tengah malam zona waktu lokal; `--subject` cocok bila subjek mengandung salah satu teks (tidak peka huruf besar/kecil).
 
 Fixture sintetis untuk uji manual: `YUBIN_FIXTURE_OUT=<dir> cargo test -p yubin-core --test preview_filter -- --ignored write_fixtures`

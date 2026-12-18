@@ -459,6 +459,51 @@ fn convert_flags_filter_folder_date_and_subject() {
 }
 
 #[test]
+fn convert_only_folder_flag_is_not_recursive_and_rejected_on_a_directory() {
+    let d = tempfile::tempdir().expect("tmp");
+    let pst = extended(d.path(), "fixture.pst");
+    let lh = folder_id(&pst, "Laporan Harian").to_string();
+    let out = d.path().join("out");
+    let o = run_utc(
+        &[
+            "convert",
+            "-q",
+            "--out",
+            out.to_str().expect("utf8"),
+            "--only-folder",
+            &lh,
+        ],
+        &[&pst],
+    );
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    let a = archive::read_tgz(&out.join("fixture.tgz"));
+    let folders: std::collections::BTreeSet<_> = a.emls_by_folder().into_keys().collect();
+    assert_eq!(
+        folders,
+        std::collections::BTreeSet::from(["Laporan Harian".to_string()]),
+        "Arsip (subfolder) tidak ikut"
+    );
+    let log = std::fs::read_to_string(out.join("fixture.log")).expect("log");
+    assert!(log.contains("dipilih persis 1"), "{log}");
+
+    let src = d.path().join("in");
+    std::fs::create_dir_all(&src).expect("mkdir");
+    fixture(&src, "a.pst");
+    let o = run(bin()
+        .arg("convert")
+        .arg(&src)
+        .arg("--out")
+        .arg(d.path().join("out2"))
+        .args(["--only-folder", "5", "-q"]));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        text(&o.stderr).contains("hanya berlaku untuk satu file .pst"),
+        "{}",
+        text(&o.stderr)
+    );
+}
+
+#[test]
 fn convert_subject_flag_can_repeat_and_is_unicode_aware() {
     let d = tempfile::tempdir().expect("tmp");
     let pst = extended(d.path(), "fixture.pst");

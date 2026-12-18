@@ -5,7 +5,9 @@ use crate::error::{Error, Result, io_error_kind};
 use crate::filter::{Filter, FilterReason};
 use crate::layout::SkipReason;
 use crate::layout::{self, PlannedFolder, Special};
-use crate::log::{Failure, FolderStat, JobReport, JobStatus, SkippedFolder};
+use crate::log::{
+    Failure, FailureKind, FolderStat, JobReport, JobStatus, SkippedFolder, SkippedKind,
+};
 use crate::meta::{FolderMeta, MessageMeta, ZFlags};
 use crate::mime;
 use crate::model::{MSGFLAG_FROMME, MSGFLAG_UNSENT, MessageData};
@@ -28,6 +30,9 @@ pub struct ConvertOptions {
     pub overwrite: bool,
     /// Filter folder, tanggal, dan subjek. Kosong berarti semua dikonversi.
     pub filter: Filter,
+    /// Nama dasar keluaran (`<stem>.tgz` dan `<stem>.log`) sebagai pengganti nama file PST.
+    /// Tidak boleh kosong atau memuat pemisah path; hanya untuk `convert_pst`.
+    pub output_stem: Option<String>,
 }
 
 impl Default for ConvertOptions {
@@ -36,6 +41,7 @@ impl Default for ConvertOptions {
             meta: true,
             overwrite: false,
             filter: Filter::default(),
+            output_stem: None,
         }
     }
 }
@@ -72,6 +78,61 @@ pub fn output_stem(input: &Path) -> String {
     )
 }
 
+/// Nama perangkat Windows; berlaku walau diikuti ekstensi (`NUL.tgz` tetap mengarah ke perangkat).
+/// `COM¹`-`COM³` dan `LPT¹`-`LPT³` (digit superskrip U+00B9, U+00B2, U+00B3) juga dicadangkan Win32.
+const WINDOWS_DEVICES: [&str; 28] = [
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+    "COM\u{b9}",
+    "COM\u{b2}",
+    "COM\u{b3}",
+    "LPT\u{b9}",
+    "LPT\u{b2}",
+    "LPT\u{b3}",
+];
+
+/// Memeriksa `ConvertOptions::output_stem`, sama di semua platform supaya `<stem>.tgz` selalu jatuh
+/// di folder tujuan dan hasilnya sama di Linux dan Windows. Ditolak: kosong, `.`/`..`, pemisah path
+/// (`/`, `\`), karakter kontrol, karakter yang dilarang di Windows (`< > : " | ? *`; `:` membuat
+/// path drive-relatif yang mengganti folder tujuan atau alternate data stream NTFS), dan nama
+/// perangkat Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, `COM¹`-`COM³`, `LPT¹`-`LPT³`,
+/// tidak peka huruf besar/kecil) pada bagian sebelum `.` pertama.
+fn validate_stem(stem: &str) -> Result<()> {
+    let bad_char = |c: char| c.is_control() || "/\\<>:\"|?*".contains(c);
+    let device = stem
+        .split('.')
+        .next()
+        .map(str::trim_end)
+        .is_some_and(|head| WINDOWS_DEVICES.iter().any(|d| head.eq_ignore_ascii_case(d)));
+    if stem.trim().is_empty() || stem == "." || stem == ".." || stem.chars().any(bad_char) || device
+    {
+        return Err(Error::InvalidRequest(
+            "output_stem tidak valid: tidak boleh kosong, memuat pemisah path, karakter terlarang, atau nama perangkat Windows",
+        ));
+    }
+    Ok(())
+}
+
 /// Semua `.pst` (tidak peka huruf besar/kecil) langsung di dalam `dir`, terurut menurut nama.
 pub fn find_psts(dir: &Path) -> Result<Vec<PathBuf>> {
     let rd = fs::read_dir(dir).map_err(|source| Error::Open {
@@ -97,8 +158,17 @@ pub fn convert_folder(
     cancel: &AtomicBool,
 ) -> Result<Vec<(PathBuf, Result<JobReport>)>> {
     // ID folder hanya bermakna untuk satu PST; tolak sebelum ada yang dikerjakan.
-    if !opts.filter.folders.is_empty() || !opts.filter.exclude_folders.is_empty() {
+    if !opts.filter.folders.is_empty()
+        || !opts.filter.folders_exact.is_empty()
+        || !opts.filter.exclude_folders.is_empty()
+    {
         return Err(Error::FolderFilterInBatch);
+    }
+    // Satu nama untuk banyak PST akan saling menimpa.
+    if opts.output_stem.is_some() {
+        return Err(Error::InvalidRequest(
+            "output_stem hanya untuk satu file PST, bukan mode folder",
+        ));
     }
     let files = find_psts(dir)?;
     if files.is_empty() {
@@ -112,7 +182,7 @@ pub fn convert_folder(
         *n += 1;
         let stem = if *n > 1 { format!("{base}-{n}") } else { base };
         let r = convert_named(&f, out_dir, &stem, opts, on_progress, cancel);
-        let cancelled = matches!(r, Err(Error::Cancelled));
+        let cancelled = matches!(r, Err(Error::Cancelled(_)));
         results.push((f, r));
         if cancelled {
             break;
@@ -128,14 +198,14 @@ pub fn convert_pst(
     on_progress: &mut dyn FnMut(&Progress),
     cancel: &AtomicBool,
 ) -> Result<JobReport> {
-    convert_named(
-        input,
-        out_dir,
-        &output_stem(input),
-        opts,
-        on_progress,
-        cancel,
-    )
+    let stem = match &opts.output_stem {
+        Some(s) => {
+            validate_stem(s)?;
+            s.clone()
+        }
+        None => output_stem(input),
+    };
+    convert_named(input, out_dir, &stem, opts, on_progress, cancel)
 }
 
 struct Prepared {
@@ -192,17 +262,19 @@ enum ItemResult {
     OutOfScope,
     Filtered(FilterReason),
     /// Jenis error saja, tanpa isi email.
-    Failed(String),
+    Failed(FailureKind, String),
     Panicked,
 }
 
 /// Menjalankan satu item di dalam `catch_unwind` (ADR 0001, syarat 3).
-fn guard(f: impl FnOnce() -> std::io::Result<Step>) -> ItemResult {
+fn guard(
+    f: impl FnOnce() -> std::result::Result<Step, (FailureKind, std::io::Error)>,
+) -> ItemResult {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(Ok(Step::Item(p))) => ItemResult::Item(p),
         Ok(Ok(Step::OutOfScope)) => ItemResult::OutOfScope,
         Ok(Ok(Step::Filtered(r))) => ItemResult::Filtered(r),
-        Ok(Err(e)) => ItemResult::Failed(io_error_kind(&e)),
+        Ok(Err((kind, e))) => ItemResult::Failed(kind, io_error_kind(&e)),
         Err(_) => ItemResult::Panicked,
     }
 }
@@ -259,6 +331,7 @@ fn convert_named(
         skipped_folders: Vec::new(),
         failures: Vec::new(),
         failures_truncated: 0,
+        log_written: false,
     };
 
     on_progress(&Progress::Started {
@@ -284,6 +357,14 @@ fn convert_named(
         if let Some(reason) = &folder.skip {
             report.skipped_folders.push(SkippedFolder {
                 folder: folder.path.clone(),
+                kind: match reason {
+                    SkipReason::NonMail(_) => SkippedKind::NonMail,
+                    SkipReason::Unreadable(_) => SkippedKind::Unreadable,
+                },
+                container_class: match reason {
+                    SkipReason::NonMail(c) => Some(c.clone()),
+                    SkipReason::Unreadable(_) => None,
+                },
                 reason: match reason {
                     SkipReason::NonMail(c) => format!("bukan folder email ({c})"),
                     SkipReason::Unreadable(e) => format!("tidak bisa dibuka ({e})"),
@@ -293,6 +374,7 @@ fn convert_named(
                 SkipReason::Unreadable(e) => report.push_failure(Failure {
                     folder: folder.path.clone(),
                     item: None,
+                    kind: FailureKind::Read,
                     reason: e.clone(),
                 }),
                 // Item di folder non-email dihitung sebagai dilewati (di luar lingkup).
@@ -320,6 +402,7 @@ fn convert_named(
                 report.push_failure(Failure {
                     folder: folder.path.clone(),
                     item: None,
+                    kind: FailureKind::Read,
                     reason: e.to_string(),
                 });
                 stat.failed = folder.item_count;
@@ -339,12 +422,15 @@ fn convert_named(
             let seed = format!("{}/{nid:x}", folder.path);
             let in_sent = folder.in_special == Some(Special::Sent);
             let res = guard(|| {
-                match reader.read_message(nid, &class_is_email, &|m| filter.check(m))? {
+                let outcome = reader
+                    .read_message(nid, &class_is_email, &|m| filter.check(m))
+                    .map_err(|e| (FailureKind::Read, e))?;
+                match outcome {
                     ReadOutcome::OutOfScope(_) => Ok(Step::OutOfScope),
                     ReadOutcome::Filtered(r) => Ok(Step::Filtered(r)),
-                    ReadOutcome::Message(m) => {
-                        prepare(&m, &seed, in_sent, &folder.path, opts.meta).map(Step::Item)
-                    }
+                    ReadOutcome::Message(m) => prepare(&m, &seed, in_sent, &folder.path, opts.meta)
+                        .map(Step::Item)
+                        .map_err(|e| (FailureKind::Build, e)),
                 }
             });
             match res {
@@ -363,11 +449,12 @@ fn convert_named(
                         *stat.notes.entry("filtered_no_date".into()).or_insert(0) += 1;
                     }
                 }
-                ItemResult::Failed(reason) => {
+                ItemResult::Failed(kind, reason) => {
                     stat.failed += 1;
                     report.push_failure(Failure {
                         folder: folder.path.clone(),
                         item: Some(nid),
+                        kind,
                         reason,
                     });
                 }
@@ -377,6 +464,7 @@ fn convert_named(
                     report.push_failure(Failure {
                         folder: folder.path.clone(),
                         item: Some(nid),
+                        kind: FailureKind::Panic,
                         reason: "panic di parser atau penyusun MIME (item dilewati)".into(),
                     });
                     // Panic bisa terjadi saat lock internal parser dipegang dan men-poison `Mutex`
@@ -410,9 +498,9 @@ fn convert_named(
         // Dengan --overwrite, pasangan .tgz/.log lama harus tetap utuh: log batal hanya ditulis
         // bila belum ada .tgz.
         if !tgz_path.exists() {
-            let _ = fs::write(&log_path, report.render());
+            report.log_written = fs::write(&log_path, report.render()).is_ok();
         }
-        return Err(Error::Cancelled);
+        return Err(Error::Cancelled(Box::new(report)));
     }
     // Log ditulis ke .log.part sebelum TGZ terbit, lalu di-rename: tidak pernah ada `.tgz` final
     // tanpa log, dan kegagalan di sini tidak menyentuh pasangan lama (--overwrite). Gagal menulis
@@ -434,6 +522,7 @@ fn convert_named(
         path: log_path.clone(),
         source,
     })?;
+    report.log_written = true;
     on_progress(&Progress::Finished {
         written: report.total_written(),
         failed: report.total_failed(),
@@ -453,7 +542,7 @@ fn write_message(w: &mut TgzWriter, folder: &PlannedFolder, seq: u64, p: &Prepar
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pst::FAIL_FOLDER_ITEMS;
+    use crate::pst::{FAIL_FOLDER_ITEMS, FORCE_FOLDER_CLASS};
     use std::io;
 
     #[test]
@@ -510,6 +599,7 @@ mod tests {
         );
         assert_eq!(rep.failures.len(), 1, "satu rincian untuk foldernya");
         assert_eq!(rep.failures[0].item, None);
+        assert_eq!(rep.failures[0].kind, FailureKind::Read);
         assert_eq!(rep.failures[0].folder, "Inbox");
         assert!(
             rep.failures[0].reason.contains("InjectedFailure"),
@@ -520,6 +610,90 @@ mod tests {
         assert_eq!(last, total, "progress mencapai total");
         assert_eq!(finished, Some((rep.total_written(), 9)));
         assert!(rep.render().contains("Total : "), "{}", rep.render());
+    }
+
+    #[test]
+    fn non_mail_folder_is_skipped_with_a_structured_kind() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let pst = dir.path().join("f.pst");
+        crate::synthetic::build(&pst).expect("fixture");
+        let contacts = crate::inspect_pst(&pst)
+            .expect("inspect")
+            .folders
+            .iter()
+            .find(|f| f.name == "Contacts")
+            .expect("contacts")
+            .id;
+        FORCE_FOLDER_CLASS.with(|m| m.borrow_mut().insert(contacts, "IPF.Contact".into()));
+        let rep = convert_pst(
+            &pst,
+            &dir.path().join("out"),
+            &ConvertOptions::default(),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        );
+        FORCE_FOLDER_CLASS.with(|m| m.borrow_mut().clear());
+        let rep = rep.expect("convert");
+        assert_eq!(rep.skipped_folders.len(), 1);
+        let s = &rep.skipped_folders[0];
+        assert_eq!(s.folder, "Contacts");
+        assert_eq!(s.kind, SkippedKind::NonMail);
+        assert_eq!(s.container_class.as_deref(), Some("IPF.Contact"));
+        assert_eq!(s.reason, "bukan folder email (IPF.Contact)");
+        let v = serde_json::to_value(s).expect("json");
+        assert_eq!(v["kind"], "non_mail");
+        assert!(rep.failures.is_empty());
+    }
+
+    #[test]
+    fn output_stem_validation() {
+        for ok in [
+            "x",
+            "Laporan 2026",
+            "a.b",
+            "日本語",
+            "a-2",
+            "CONTOH",
+            "COM10",
+            "nulo",
+        ] {
+            assert!(validate_stem(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            " ",
+            ".",
+            "..",
+            "a/b",
+            "a\\b",
+            "../x",
+            "a\nb",
+            "a\0b",
+            "C:x",
+            "a:b",
+            "a?b",
+            "a*b",
+            "a<b",
+            "a>b",
+            "a\"b",
+            "a|b",
+            "NUL",
+            "con",
+            "Com1.x",
+            "lpt9",
+            "AUX.tar.gz",
+            "nul .x",
+            "PRN ",
+            "COM¹.x",
+            "LPT²",
+            "com³",
+            "Lpt¹.tar.gz",
+        ] {
+            assert!(
+                matches!(validate_stem(bad), Err(Error::InvalidRequest(_))),
+                "{bad:?}"
+            );
+        }
     }
 
     fn prepared() -> Prepared {
@@ -546,8 +720,10 @@ mod tests {
             ItemResult::Filtered(FilterReason::Date)
         ));
         let e = io::Error::new(io::ErrorKind::InvalidData, "InvalidTableColumnSize(8)");
-        match guard(|| Err(e)) {
-            ItemResult::Failed(r) => assert!(r.contains("InvalidData"), "{r}"),
+        match guard(|| Err((FailureKind::Read, e))) {
+            ItemResult::Failed(FailureKind::Read, r) => {
+                assert!(r.contains("InvalidData"), "{r}");
+            }
             _ => panic!("harus Failed"),
         }
     }

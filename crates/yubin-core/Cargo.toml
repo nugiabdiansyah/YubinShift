@@ -20,6 +20,11 @@ base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ts-rs = { workspace = true, optional = true }
+
+[features]
+# Derive `ts_rs::TS` pada tipe yang dikirim ke UI. Mati secara default; dipakai `apps/desktop/src-tauri`.
+ts = ["dep:ts-rs"]
 
 [dev-dependencies]
 pstsmith.workspace = true

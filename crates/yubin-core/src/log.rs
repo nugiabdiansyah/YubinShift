@@ -8,12 +8,14 @@ use std::fmt::Write;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum JobStatus {
     Completed,
     Cancelled,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FolderStat {
     pub path: String,
     /// Jumlah item folder menurut contents table. Per folder berlaku
@@ -36,6 +38,7 @@ pub struct FolderStat {
 /// Sumber sebuah kegagalan, untuk UI. Diturunkan dari jalur kode yang mencatatnya.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FailureKind {
     /// Folder atau item tidak bisa dibaca dari PST.
     Read,
@@ -46,6 +49,7 @@ pub enum FailureKind {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Failure {
     pub folder: String,
     /// NID item; `None` bila yang gagal folder.
@@ -58,6 +62,7 @@ pub struct Failure {
 /// Mengapa sebuah folder dilewati.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum SkippedKind {
     /// Bukan folder email (kalender, kontak, ...).
     NonMail,
@@ -66,6 +71,7 @@ pub enum SkippedKind {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SkippedFolder {
     pub folder: String,
     pub kind: SkippedKind,
@@ -76,6 +82,7 @@ pub struct SkippedFolder {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct JobReport {
     pub app_version: String,
     pub source_name: String,

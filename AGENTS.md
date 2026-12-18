@@ -11,7 +11,7 @@ Cargo workspace (edition 2024, `rust-version = "1.99"`):
 |---|---|
 | `crates/yubin-core` | Pembaca PST (adapter `pst`), model data, pemetaan MAPI → MIME (`mime`), RTF (`rtf`), pemetaan folder (`layout`), `.meta` Zimbra (`meta`), penulis TGZ streaming (`tgz`), job konversi dan log (`convert`, `log`), `inspect`, filter konversi (`filter`), preview (`preview`), dan sesi PST lintas-thread (`session`). Tidak ada kode UI. |
 | `crates/yubin-cli` | Binary `yubinshift` (`inspect`, `list`, `show`, `convert`) di atas core, untuk tes, otomasi, dan konversi tanpa GUI. |
-| `apps/desktop` | (belum ada) Tauri 2 + React + Vite + TypeScript. UI hanya memanggil core lewat command Tauri. |
+| `apps/desktop` | Tauri 2 + React + Vite + TypeScript + Tailwind (pnpm 10). UI hanya memanggil core lewat command Tauri. `src-tauri` adalah workspace Cargo terpisah (lihat "Aturan desktop"). |
 | `docs/adr/0001-pst-parser.md` | Keputusan parser PST (`pstsmith =0.1.0`) dan aturan pemetaan MAPI → MIME. Wajib diikuti. |
 | `docs/zimbra-tgz-format.md` | Format TGZ Zimbra, aturan path, `.meta` minimum, dan keputusan `.meta`. Wajib diikuti. |
 | `tests/fixtures` | Pembuat fixture PST sintetis (kode, bukan file biner) dan pembaca tar untuk tes. Lihat `tests/fixtures/README.md`. |
@@ -65,6 +65,42 @@ Aturan arsitektur:
 - Dependency baru hanya berlisensi MIT, Apache-2.0, BSD, ISC, Zlib, atau Unicode. GPL, AGPL, LGPL, dan MPL tidak
   boleh dipakai tanpa persetujuan.
 
+## Aturan desktop (`apps/desktop`, APIN-502)
+
+- **K1, workspace terpisah.** `apps/desktop/src-tauri` punya `Cargo.toml` dan `Cargo.lock` sendiri (di-commit) dan
+  di-`exclude` dari workspace root, supaya `cargo clippy --workspace` dan job CI core tidak butuh WebKitGTK. Profil
+  root tidak berlaku di sana: `[profile.release]`/`[profile.dev]` `panic = "unwind"` disalin (ADR 0001).
+  `version` di `src-tauri/Cargo.toml` harus sama dengan versi workspace (tes `version_matches_core`);
+  `tauri.conf.json` tidak mengisi `version`.
+- **K2, tipe TS di-generate.** Tipe yang dikirim ke UI `derive(ts_rs::TS)`: tipe core lewat feature `ts` di
+  `yubin-core` (mati secara default; tidak mengubah perilaku atau serialisasi), DTO `src-tauri` langsung.
+  `TS_RS_LARGE_INT=number` dan `TS_RS_EXPORT_DIR` ada di `src-tauri/.cargo/config.toml`. Hasil di
+  `apps/desktop/src/bindings/` (di-commit, jangan diedit tangan); tipe baru didaftarkan di tes `export_bindings`
+  (`src-tauri/src/lib.rs`). Gate: `pnpm run check:types`. Tipe yang tidak bisa diwakili `ts-rs` dilaporkan di issue,
+  bukan ditulis tangan.
+- **K3, nama keluaran.** `plan_outputs(paths)` (`plan.rs`) memberi satu stem unik per PST (`output_stem`, lalu
+  `-2`, `-3`, … tidak peka huruf besar/kecil). Stem dikirim ke `convert_pst` lewat `ConvertOptions::output_stem`
+  (stem bawaan dikirim sebagai `None`, seperti CLI) dan dipakai untuk `check_existing` dan `open_log`.
+- **K4, batch dan batal.** `convert_start` menjalankan `convert_pst` berurutan di satu thread pekerja (`batch.rs`),
+  satu batch pada satu waktu (`batch_running`). Filter folder per PST; `meta` dan `overwrite` global. Error per PST
+  selain `write`/`storage_full` menggagalkan PST itu saja; `write`/`storage_full` menghentikan batch (sisa PST
+  `not_started`). Batal tidak memulai PST berikutnya; status PST berjalan mengikuti nilai balik `convert_pst`
+  (`Ok` tetap `ok`, `Err(Cancelled)` = `cancelled`). `CloseRequested` saat batch berjalan dicegah dan UI diberi event
+  `close-requested`; `quit_after_cancel` menyetel batal, menunggu `convert_pst`, lalu keluar.
+- **K5, error hanya kode.** Command mengembalikan `UiError { code }` (`Error::code()` core, ditambah `batch_running`,
+  `open_failed`, `store`). Tidak pernah `to_string()`/`Display`/`Debug` error core, path, atau teks bebas ke UI.
+  Lapisan Tauri tidak menulis log (tanpa `tauri-plugin-log`, tanpa `println!`/`dbg!` berisi data); panic hook hanya
+  menulis lokasi kode, bukan pesan panic.
+- **Keamanan Tauri.** CSP di `tauri.conf.json` tanpa sumber jaringan luar; `withGlobalTauri: false`. Capability hanya
+  untuk jendela `main`: permission `allow-<command>` milik sendiri (dibuat `build.rs` dari daftar command),
+  `dialog:allow-open`, `core:event:allow-listen`/`allow-unlisten`. `opener` dan `store` dipakai dari Rust saja
+  (tidak ada permission-nya di JS). Tidak memakai plugin `shell`, `http`, `fs`, `updater`, atau `log`. Menambah
+  command berarti mengubah tiga tempat: `build.rs`, `generate_handler!` di `lib.rs`, dan `src/api.ts`
+  (`COMMANDS`) plus capability; `src/api.test.ts` memeriksa kesamaannya.
+- Argumen command memakai `snake_case` (`rename_all = "snake_case"`), sama dengan field DTO; panggil lewat
+  `src/api.ts`, bukan `invoke` langsung.
+- Data di tes desktop hanya sintetis (`tests/fixtures/synthetic.rs`, di-include lewat `#[path]`).
+
 ## Perintah
 
 Jalankan dari root repo:
@@ -90,12 +126,15 @@ Fixture sintetis untuk uji manual: `YUBIN_FIXTURE_OUT=<dir> cargo test -p yubin-
 
 ## Gate tes
 
-Semua harus lulus sebelum PR dibuka (CI menjalankan langkah 1–3 di Ubuntu dan Windows):
+Semua harus lulus sebelum PR dibuka (CI menjalankan langkah 1–3 di Ubuntu dan Windows; langkah 4 lewat job `desktop` setelah owner meng-commit-nya):
 
 1. `cargo fmt --all --check`
 2. `cargo clippy --workspace --all-targets -- -D warnings`
 3. `cargo test --workspace`
-4. Frontend (setelah `apps/desktop` ada): `pnpm install --frozen-lockfile`, `pnpm run typecheck`, `pnpm run build`
+4. Desktop, dari `apps/desktop` (shell `tauri` di aespa): `pnpm install --frozen-lockfile`, `pnpm run typecheck`,
+   `pnpm test`, `pnpm run build`, `pnpm run check:types` (generate ulang tipe, tidak boleh ada selisih); lalu di
+   `apps/desktop/src-tauri`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`; dan
+   `cargo tauri build --no-bundle`. Clippy core dengan feature `ts`: `cargo clippy -p yubin-core --all-targets --features ts -- -D warnings`.
 5. Untuk perubahan pada penulis TGZ atau `.meta`: hasil konversi fixture di-import ke akun Zimbra uji, lalu
    jumlah item per folder dicocokkan (dikerjakan Tester).
 

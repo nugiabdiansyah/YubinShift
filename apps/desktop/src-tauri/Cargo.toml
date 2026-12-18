@@ -1,0 +1,42 @@
+# Workspace Cargo terpisah dari root repo (keputusan K1, APIN-502): gate core di shell `rust` dan
+# CI core tidak butuh WebKitGTK. Karena ini root workspace-nya sendiri, profil root tidak berlaku
+# di sini; `panic = "unwind"` disalin (ADR 0001: `catch_unwind` per item).
+[package]
+name = "yubinshift-desktop"
+version = "0.1.0"
+description = "YubinShift: konversi PST ke TGZ Zimbra (aplikasi desktop)"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/nugiabdiansyah/YubinShift"
+publish = false
+
+[lib]
+name = "yubinshift_desktop_lib"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-store = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+yubin-core = { path = "../../../crates/yubin-core", features = ["ts"] }
+ts-rs = { version = "12", default-features = false, features = ["serde-compat"] }
+
+[dev-dependencies]
+# Fixture sintetis dari `tests/fixtures/synthetic.rs` (writer PST), sama dengan tes core.
+pstsmith = { version = "=0.1.0", default-features = false }
+compressed-rtf = "1.0.1"
+tempfile = "3"
+
+[profile.release]
+panic = "unwind"
+
+[profile.dev]
+panic = "unwind"
+
+[workspace]

@@ -158,7 +158,7 @@ Fixture sintetis untuk uji manual: `YUBIN_FIXTURE_OUT=<dir> cargo test -p yubin-
 
 ## Gate tes
 
-Semua harus lulus sebelum PR dibuka (CI menjalankan langkah 1–3 di Ubuntu dan Windows; langkah 4 lewat job `desktop` setelah owner meng-commit-nya):
+Semua harus lulus sebelum PR dibuka (CI `ci.yml` menjalankan langkah 1–3 di Ubuntu dan Windows, dan langkah 4 lewat job `desktop` di Ubuntu, Windows, dan macOS; installer hanya dibangun `release.yml`):
 
 1. `cargo fmt --all --check`
 2. `cargo clippy --workspace --all-targets -- -D warnings`

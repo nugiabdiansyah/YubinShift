@@ -1,50 +1,103 @@
 # YubinShift (郵便シフト)
 
-**YubinShift** (*Yūbin* = Mail/Post, *Shift* = Migration) is a fast, reliable, and standalone conversion utility designed to migrate Microsoft Outlook data files (`.pst`) into Zimbra-compatible archive packages (`.tgz`). 
+**YubinShift** (*Yūbin* = mail, *Shift* = migration) converts Microsoft Outlook data files (`.pst`) into `.tgz`
+packages that Zimbra can import. It runs on Windows, macOS (Apple Silicon) and Linux, and needs neither MS Outlook nor
+Zimbra on the computer that does the conversion. It works fully offline: no telemetry, no update checks, no uploads.
 
-Built for system administrators, IT engineers, and end-users, YubinShift eliminates the need for local MS Outlook or Zimbra installations while preserving 100% of folder hierarchies, email metadata, contacts, and attachments.
+![Preview step: folder tree with item counts, message list and one message](docs/ui/screens/preview-light.png)
 
----
+<table>
+  <tr>
+    <td><img src="docs/ui/screens/files-light.png" alt="Files step: PST files added in File Mode or Folder Mode"></td>
+    <td><img src="docs/ui/screens/options-light.png" alt="Options step: date and subject filters, output folder and format"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/ui/screens/converting-dark.png" alt="Convert step: progress with a Cancel conversion button (dark theme)"></td>
+    <td><img src="docs/ui/screens/results-dark.png" alt="Results step: per-file summary and Zimbra import instructions (dark theme)"></td>
+  </tr>
+</table>
 
-## ✨ Key Features
-
-* **Completely Standalone:** Converts active, archived, or orphaned `.pst` files directly to `.tgz` without requiring MS Outlook or Zimbra Desktop/Server on the host machine.
-* **Batch Migration Support:** Process single files (**File Mode**) or entire directories containing dozens of `.pst` archives (**Folder Mode**) in a single run.
-* **Zero Data Loss & Structure Preservation:** Retains original folder trees along with all email properties (`To`, `CC`, `BCC`, `From`, `Subject`, timestamps), message bodies, contacts, and attachments intact.
-* **Built-in Preview & Smart Filtering:** Inspect `.pst` contents before exporting. Select specific folders or filter items by delivery date and subject to migrate only what matters.
-* **Broad Outlook Compatibility:** Supports both ANSI and Unicode `.pst` formats across MS Outlook 2003, 2007, 2010, 2013, 2016, 2019, and newer versions, handling large multi-gigabyte archives effortlessly.
-* **Automated Conversion Logs:** Generates a detailed export log report after every job for seamless migration auditing and troubleshooting.
-
----
-
-## 🚀 How It Works
-
-1. **Import PST Files:** Launch **YubinShift** and load your source `.pst` files using **File Mode** or **Folder Mode**.
-2. **Preview & Filter:** Browse the loaded items in the preview pane and deselect unnecessary folders or filter by date/subject.
-3. **Choose Output Directory:** Specify the destination folder where the converted `.tgz` archives will be saved.
-4. **Convert:** Click **Convert Now** to start the migration and review the generated log report upon completion.
+<sub>Screenshots use synthetic data. The app follows the system light or dark theme.</sub>
 
 ---
 
-## 📦 Installing a release
+## ✨ Features (v0.1.0)
 
-Installers are attached to each [GitHub Release](../../releases) (`vMAJOR.DEVELOP.RELEASE`, starting at `v0.1.0`):
-Windows (`.msi`, NSIS `.exe`), Linux (`.AppImage`, `.deb`) and macOS on Apple Silicon (`.dmg`). The builds are not
-code-signed by a registered developer, so each OS asks for confirmation once.
+* **No Outlook or Zimbra needed:** reads ANSI and Unicode `.pst` files (Outlook 2003 and newer), including archive
+  and orphaned PST files. Password-protected PST files are read without the password.
+* **File Mode and Folder Mode:** add one or more `.pst` files, or a folder whose `.pst` files are converted as a batch.
+* **Preview before converting:** folder tree with item counts, the message list, and one message with From, To, CC,
+  BCC, dates, subject, body and attachment list. Remote content in message bodies is blocked.
+* **Selection and filters:** include or exclude folders, filter by received date range and by subject.
+* **Zimbra-ready output:** one `.tgz` per PST in the folder you choose, with the original folder hierarchy, full
+  headers and attachments. The default format adds Zimbra metadata (read/unread, flags, drafts, empty folders, and no
+  duplicates when the same file is imported again); an email-only format is available as a fallback.
+* **Job log:** a `.log` next to each `.tgz` with the item count per folder, failed items with the reason, duration and
+  app version. Email content is never written to the log.
+* **Large files:** messages are streamed one at a time, so memory use stays flat; progress is shown and a running job
+  can be stopped.
+* **Command line tool:** `yubinshift inspect | list | show | convert` for scripting and conversion without the GUI.
+
+Not in v1: contacts, calendar, tasks and notes (these folders are shown as "Not converted"), OST files, other output
+formats (EML, MBOX, MSG, PDF), and importing directly into a Zimbra server.
+
+---
+
+## 📦 Download and install
+
+Installers are attached to each [GitHub Release](https://github.com/nugiabdiansyah/YubinShift/releases)
+(`vMAJOR.DEVELOP.RELEASE`, starting at `v0.1.0`):
+
+| OS | File |
+|---|---|
+| Windows 10/11 x64 | `.msi` or NSIS setup `.exe` |
+| macOS, Apple Silicon (M1 and newer) | `.dmg` |
+| Linux x64 | `.AppImage` or `.deb` |
+
+The builds are not signed with a paid developer certificate, so each OS asks for confirmation the first time.
 
 * **Windows:** SmartScreen shows "Windows protected your PC". Choose **More info → Run anyway**.
-* **macOS:** the app is ad-hoc signed (no Apple Developer ID, no notarization). After dragging `YubinShift.app` to
-  `/Applications`, macOS may say it "cannot be opened because Apple cannot check it for malicious software". Allow it once:
-  * System Settings → Privacy & Security → scroll down to the YubinShift message → **Open Anyway**, then confirm; or
-  * in Terminal: `xattr -dr com.apple.quarantine /Applications/YubinShift.app`, then open the app normally.
+* **macOS (Apple Silicon):** the app is ad-hoc signed (no Apple Developer ID, no notarization). Open the `.dmg`, drag
+  `YubinShift.app` to `Applications`, then remove the download quarantine once in Terminal:
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/YubinShift.app
+  ```
+
+  After that, open YubinShift normally from Applications or Launchpad. If macOS instead says the app "cannot be opened
+  because Apple cannot check it for malicious software", you can also allow it in **System Settings → Privacy &
+  Security → Open Anyway**.
+* **Linux:** make the AppImage executable (`chmod +x YubinShift_*.AppImage`) and run it, or install the `.deb` with
+  `sudo apt install ./YubinShift_*.deb`.
 
 ---
 
-## 🛠️ Use Cases
+## 🚀 How it works
 
-* **Platform Migration:** Seamless user mailbox migration from Microsoft Outlook / Exchange environments to Zimbra Collaboration Suite (OSE & Network Edition).
-* **Legacy Archive Recovery:** Extracting and converting orphaned or offline `.pst` backups into Zimbra-importable `.tgz` packages.
-* **Enterprise Bulk Onboarding:** Automated or batch conversion of multiple user mailboxes during organization-wide email transitions.
+1. **Files:** add `.pst` files (File Mode) or a folder of `.pst` files (Folder Mode).
+2. **Preview:** browse folders and messages, and uncheck the folders you don't want.
+3. **Options:** set the date range and subject filters, the output folder and the output format.
+4. **Convert:** watch the progress. **Cancel conversion** stops after the current message: finished files are kept,
+   the unfinished `.tgz` is removed and files that haven't started are skipped.
+5. **Results:** see the per-file summary, open the log, and copy the import command for Zimbra.
+
+Importing into Zimbra happens on the Zimbra server, as the `zimbra` user, for the target mailbox:
+
+```sh
+zmmailbox -z -m user@example.com postRestURL '//?fmt=tgz&resolve=skip' '/path/to/file.tgz'
+```
+
+Zimbra does not report skipped messages, so compare each folder's message count in Zimbra with the job log after
+the import.
+
+---
+
+## 🛠️ Use cases
+
+* **Platform migration:** move user mailboxes from Microsoft Outlook / Exchange to Zimbra Collaboration (Open Source
+  or Network Edition).
+* **Legacy archive recovery:** convert orphaned or offline `.pst` backups into Zimbra-importable `.tgz` packages.
+* **Bulk onboarding:** convert many mailboxes in one batch during an organisation-wide email transition.
 
 ---
 
@@ -59,7 +112,7 @@ cargo test --workspace
 cargo run -p yubin-cli -- inspect path/to/file.pst [--json]        # folder tree with item counts, ids and Zimbra paths
 cargo run -p yubin-cli -- list path/to/file.pst --folder <id> [--offset N] [--limit N] [--json]
 cargo run -p yubin-cli -- show path/to/file.pst <message-id> [--json]
-cargo run -p yubin-cli -- convert path/to/file.pst --out ./out
+cargo run -p yubin-cli -- convert path/to/file.pst --out ./out [--no-meta] [--overwrite] [-q]
 ```
 
 `list` and `show` print message content for local reading only; never paste their output into issues or PRs.
@@ -134,9 +187,21 @@ VITE_MOCK_IPC=1 pnpm exec vite --host 0.0.0.0 --port 5173 --strictPort
 # optional scenarios: ?mock=reading,nopst,unreadable,samename,slow,nodest,diskfull,cancel   and   ?theme=dark
 ```
 
+### Quality gate
+
+CI (`.github/workflows/ci.yml`) runs on every pull request and push to `main`:
+
+1. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`
+   (Ubuntu and Windows);
+2. the desktop checks above and `pnpm tauri build --no-bundle` (Ubuntu, Windows and macOS).
+
+Design decisions live in [`docs/adr`](docs/adr/0001-pst-parser.md) and
+[`docs/zimbra-tgz-format.md`](docs/zimbra-tgz-format.md); the UI specification is
+[`docs/ui/desktop-v1.md`](docs/ui/desktop-v1.md); contributor and agent guidelines are in [`AGENTS.md`](AGENTS.md).
+
 ### Releasing
 
-Releases are built by `.github/workflows/release.yml`; `ci.yml` only runs the test gate (it builds with `--no-bundle`).
+Installers are built by `.github/workflows/release.yml`; `ci.yml` only runs the test gate.
 Version scheme `vMAJOR.DEVELOP.RELEASE`, first release `v0.1.0`.
 
 1. Bump the version to the same value in `Cargo.toml` (`[workspace.package] version`), `apps/desktop/src-tauri/Cargo.toml`
@@ -144,17 +209,13 @@ Version scheme `vMAJOR.DEVELOP.RELEASE`, first release `v0.1.0`.
    Run `cargo check` in the root and in `apps/desktop/src-tauri` so both `Cargo.lock` files follow.
 2. Merge to `main`, then the owner tags that commit: `git tag v0.1.0 && git push origin v0.1.0`.
 3. The workflow first checks that the tag equals the manifest versions (it fails otherwise), builds the installers on
-   Linux, Windows and macOS, and publishes them to a GitHub Release for the tag.
+   Linux (AppImage, deb), Windows (NSIS, MSI) and macOS Apple Silicon (dmg, ad-hoc signed and verified with
+   `codesign`), and publishes them with `SHA256SUMS.txt` to a GitHub Release for the tag.
 4. Dry run without a tag: Actions → Release → **Run workflow**. It builds all installers and keeps them as workflow
-   artifacts, and publishes nothing.
-
-Quality gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and
-`cargo test --workspace`. Design decisions live in [`docs/adr`](docs/adr/0001-pst-parser.md) and
-[`docs/zimbra-tgz-format.md`](docs/zimbra-tgz-format.md); contributor and agent guidelines are in
-[`AGENTS.md`](AGENTS.md).
+   artifacts for 14 days, and publishes nothing.
 
 ---
 
 ## 📄 License
 
-[MIT]
+YubinShift is released under the [MIT License](LICENSE). Copyright (c) 2026 Nugi Abdiansyah.

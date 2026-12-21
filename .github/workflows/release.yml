@@ -1,0 +1,161 @@
+name: Release
+
+# Tag vMAJOR.DEVELOP.RELEASE (mulai v0.1.0) membuat GitHub Release berisi installer.
+# workflow_dispatch = dry run: membangun semua installer sebagai artifact workflow, tanpa publish.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: versi tag = versi manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      # Repo ini memakai object format SHA-256; actions/checkout gagal (lihat ci.yml).
+      - name: Checkout (SHA-256)
+        run: |
+          git init -q --object-format=sha256 .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth=1 origin "${{ github.ref }}"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - name: Bandingkan versi
+        id: check
+        run: |
+          set -euo pipefail
+          core=$(awk '/^\[workspace\.package\]/{f=1;next} /^\[/{f=0} f&&/^version[ ]*=/{gsub(/"/,"",$3);print $3;exit}' Cargo.toml)
+          tauri=$(awk '/^\[package\]/{f=1;next} /^\[/{f=0} f&&/^version[ ]*=/{gsub(/"/,"",$3);print $3;exit}' apps/desktop/src-tauri/Cargo.toml)
+          pkg=$(node -p "require('./apps/desktop/package.json').version")
+          echo "Cargo.toml (workspace)        : ${core}"
+          echo "src-tauri/Cargo.toml          : ${tauri}"
+          echo "apps/desktop/package.json     : ${pkg}"
+          if ! [[ "${core}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::versi workspace tidak terbaca atau bukan MAJOR.DEVELOP.RELEASE"; exit 1
+          fi
+          if [ "${core}" != "${tauri}" ] || [ "${core}" != "${pkg}" ]; then
+            echo "::error::versi di ketiga manifest tidak sama"; exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            if [ "${GITHUB_REF_NAME}" != "v${core}" ]; then
+              echo "::error::tag ${GITHUB_REF_NAME} tidak sama dengan versi manifest v${core}"; exit 1
+            fi
+          else
+            echo "dry run (${GITHUB_REF_NAME}): hanya konsistensi manifest yang diperiksa"
+          fi
+          echo "version=${core}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build (${{ matrix.os }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bundles: appimage,deb
+            files: |
+              apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+              apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+          - os: windows-latest
+            bundles: nsis,msi
+            files: |
+              apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+              apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+          - os: macos-latest   # Apple Silicon (arm64)
+            bundles: dmg
+            files: |
+              apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - name: Checkout (SHA-256)
+        working-directory: .
+        run: |
+          git init -q --object-format=sha256 .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth=1 origin "${{ github.ref }}"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - name: Linux libraries (Tauri)
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf
+      - uses: pnpm/action-setup@v4        # versi dari "packageManager" di package.json
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - name: Build installer
+        run: pnpm tauri build --bundles ${{ matrix.bundles }}
+      - name: Periksa tanda tangan ad-hoc (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          app=src-tauri/target/release/bundle/macos/YubinShift.app
+          codesign --verify --deep --strict --verbose=2 "${app}"
+          codesign -dv "${app}" 2>&1 | grep -E 'Signature=adhoc|flags=.*adhoc' || {
+            echo "::error::YubinShift.app tidak ber-signature ad-hoc"; exit 1; }
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${app}/Contents/Info.plist")
+          lipo -archs "${app}/Contents/MacOS/${exe}" | grep -qx arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yubinshift-${{ runner.os }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: publish GitHub Release
+    needs: [version, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksum
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Buat atau perbarui Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" \
+              --title "YubinShift ${TAG}" --generate-notes --verify-tag
+          fi

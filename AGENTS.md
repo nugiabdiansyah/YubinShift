@@ -78,6 +78,13 @@ Aturan arsitektur:
   root tidak berlaku di sana: `[profile.release]`/`[profile.dev]` `panic = "unwind"` disalin (ADR 0001).
   `version` di `src-tauri/Cargo.toml` harus sama dengan versi workspace (tes `version_matches_core`);
   `tauri.conf.json` tidak mengisi `version`.
+- **K6, versi dan rilis (APIN-533).** Versi `MAJOR.DEVELOP.RELEASE` ada di tiga tempat yang harus sama: `Cargo.toml`
+  workspace (`[workspace.package]`), `apps/desktop/src-tauri/Cargo.toml`, dan `apps/desktop/package.json`; jalankan
+  `cargo check` di root dan di `src-tauri` supaya kedua `Cargo.lock` ikut. Bump dilakukan di PR sebelum owner membuat tag
+  `v<versi>`; `release.yml` gagal bila tag berbeda dari ketiganya. Bundle macOS di-sign ad-hoc
+  (`bundle.macOS.signingIdentity: "-"` di `tauri.conf.json`), tanpa secret; Developer ID + notarization butuh keputusan owner.
+  Jangan menghapus `signingIdentity`: tanpa tanda tangan, Apple Silicon menampilkan "app is damaged" yang tidak bisa dilewati
+  lewat Open Anyway. Pengguna mengikuti catatan instalasi di README.
 - **K2, tipe TS di-generate.** Tipe yang dikirim ke UI `derive(ts_rs::TS)`: tipe core lewat feature `ts` di
   `yubin-core` (mati secara default; tidak mengubah perilaku atau serialisasi), DTO `src-tauri` langsung.
   `TS_RS_LARGE_INT=number` dan `TS_RS_EXPORT_DIR` ada di `src-tauri/.cargo/config.toml`. Hasil di

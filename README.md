@@ -26,6 +26,20 @@ Built for system administrators, IT engineers, and end-users, YubinShift elimina
 
 ---
 
+## 📦 Installing a release
+
+Installers are attached to each [GitHub Release](../../releases) (`vMAJOR.DEVELOP.RELEASE`, starting at `v0.1.0`):
+Windows (`.msi`, NSIS `.exe`), Linux (`.AppImage`, `.deb`) and macOS on Apple Silicon (`.dmg`). The builds are not
+code-signed by a registered developer, so each OS asks for confirmation once.
+
+* **Windows:** SmartScreen shows "Windows protected your PC". Choose **More info → Run anyway**.
+* **macOS:** the app is ad-hoc signed (no Apple Developer ID, no notarization). After dragging `YubinShift.app` to
+  `/Applications`, macOS may say it "cannot be opened because Apple cannot check it for malicious software". Allow it once:
+  * System Settings → Privacy & Security → scroll down to the YubinShift message → **Open Anyway**, then confirm; or
+  * in Terminal: `xattr -dr com.apple.quarantine /Applications/YubinShift.app`, then open the app normally.
+
+---
+
 ## 🛠️ Use Cases
 
 * **Platform Migration:** Seamless user mailbox migration from Microsoft Outlook / Exchange environments to Zimbra Collaboration Suite (OSE & Network Edition).
@@ -119,6 +133,20 @@ cd apps/desktop
 VITE_MOCK_IPC=1 pnpm exec vite --host 0.0.0.0 --port 5173 --strictPort
 # optional scenarios: ?mock=reading,nopst,unreadable,samename,slow,nodest,diskfull,cancel   and   ?theme=dark
 ```
+
+### Releasing
+
+Releases are built by `.github/workflows/release.yml`; `ci.yml` only runs the test gate (it builds with `--no-bundle`).
+Version scheme `vMAJOR.DEVELOP.RELEASE`, first release `v0.1.0`.
+
+1. Bump the version to the same value in `Cargo.toml` (`[workspace.package] version`), `apps/desktop/src-tauri/Cargo.toml`
+   and `apps/desktop/package.json` (`tauri.conf.json` has no `version`; Tauri takes it from `src-tauri/Cargo.toml`).
+   Run `cargo check` in the root and in `apps/desktop/src-tauri` so both `Cargo.lock` files follow.
+2. Merge to `main`, then the owner tags that commit: `git tag v0.1.0 && git push origin v0.1.0`.
+3. The workflow first checks that the tag equals the manifest versions (it fails otherwise), builds the installers on
+   Linux, Windows and macOS, and publishes them to a GitHub Release for the tag.
+4. Dry run without a tag: Actions → Release → **Run workflow**. It builds all installers and keeps them as workflow
+   artifacts, and publishes nothing.
 
 Quality gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and
 `cargo test --workspace`. Design decisions live in [`docs/adr`](docs/adr/0001-pst-parser.md) and

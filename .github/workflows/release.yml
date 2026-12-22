@@ -116,9 +116,15 @@ jobs:
         run: pnpm tauri build --bundles ${{ matrix.bundles }}
       - name: Periksa tanda tangan ad-hoc (macOS)
         if: runner.os == 'macOS'
+        # Tauri menghapus bundle/macos/YubinShift.app setelah membuat dmg, jadi yang diperiksa adalah
+        # .app di dalam .dmg (artefak yang diunduh pengguna).
         run: |
           set -euo pipefail
-          app=src-tauri/target/release/bundle/macos/YubinShift.app
+          dmg=$(ls src-tauri/target/release/bundle/dmg/*.dmg)
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "${mnt}" "${dmg}"
+          trap 'hdiutil detach "${mnt}" || true' EXIT
+          app="${mnt}/YubinShift.app"
           codesign --verify --deep --strict --verbose=2 "${app}"
           codesign -dv "${app}" 2>&1 | grep -E 'Signature=adhoc|flags=.*adhoc' || {
             echo "::error::YubinShift.app tidak ber-signature ad-hoc"; exit 1; }
